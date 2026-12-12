@@ -1,14 +1,21 @@
 ﻿; KoraVox Harmonizer — Windows installer (Inno Setup 6)
-; Build:  iscc /DAppVersion=1.0.0 /DBuildDir=..\..\build installer\windows\KoraVox.iss
+; Build:  iscc /DAppVersion=1.2.0 /DPluginsDir=..\..\out\plugins /DStandaloneDir=..\..\out\standalone installer\windows\KoraVox.iss
+;   PluginsDir must contain x64\KoraVox.vst3 and x86\KoraVox.vst3 (the single-file VST3 DLLs);
+;   StandaloneDir must contain "KoraVox Harmonizer.exe" (64-bit).
 
 #ifndef AppVersion
   #define AppVersion "1.0.0"
 #endif
-#ifndef BuildDir
-  #define BuildDir "..\..\build"
+#ifndef PluginsDir
+  #define PluginsDir "..\..\out\plugins"
 #endif
-#define Artefacts BuildDir + "\KoraVox_artefacts\Release"
-#define PluginBundle "KoraVox Harmonizer.vst3"
+#ifndef StandaloneDir
+  #define StandaloneDir "..\..\out\standalone"
+#endif
+; Single-file VST3 (the original VST3 layout): understood by every host, from Cubase 5 (2009) to
+; today. The bundle-folder layout of versions 1.0-1.1 is not recognised by old Cubase versions.
+#define PluginFile "KoraVox.vst3"
+#define OldBundle "KoraVox Harmonizer.vst3"
 
 [Setup]
 AppId={{6B1E2C0A-7A51-4C7E-9E4B-4B6F7261566F}
@@ -23,7 +30,8 @@ OutputDir=..\..\dist
 OutputBaseFilename=KoraVox-Harmonizer-{#AppVersion}-Windows-Setup
 Compression=lzma2/max
 SolidCompression=yes
-ArchitecturesAllowed=x64compatible
+; runs on 32-bit and 64-bit Windows; on 64-bit Windows both plugin versions are installed
+ArchitecturesAllowed=x86compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 WizardStyle=modern
@@ -41,26 +49,32 @@ Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [Types]
-Name: "full"; Description: "Installation complète (VST3 + application autonome)"
-Name: "vst3"; Description: "Plugin VST3 seulement"
+Name: "full"; Description: "Installation complète (VST3 32 et 64 bits + application autonome)"
+Name: "vst3"; Description: "Plugin VST3 seulement (32 et 64 bits)"
 Name: "custom"; Description: "Personnalisée"; Flags: iscustom
 
 [Components]
-Name: "vst3"; Description: "Plugin VST3 (Cubase, Nuendo, FL Studio, Studio One, Ableton, Reaper...)"; Types: full vst3 custom; Flags: fixed
+Name: "vst3"; Description: "Plugin VST3 32 et 64 bits (Cubase 5 et plus récents, Nuendo, FL Studio, Studio One, Ableton, Reaper...)"; Types: full vst3 custom; Flags: fixed
 Name: "standalone"; Description: "Application autonome KoraVox (sans DAW)"; Types: full
 
 [Files]
-; VST3 bundle -> C:\Program Files\Common Files\VST3  (the standard folder scanned by Cubase)
-Source: "{#Artefacts}\VST3\{#PluginBundle}\*"; DestDir: "{commoncf64}\VST3\{#PluginBundle}"; Components: vst3; Flags: ignoreversion recursesubdirs createallsubdirs restartreplace
-Source: "{#Artefacts}\Standalone\KoraVox Harmonizer.exe"; DestDir: "{app}"; Components: standalone; Flags: ignoreversion
+; 64-bit VST3 -> C:\Program Files\Common Files\VST3 (scanned by 64-bit hosts)
+Source: "{#PluginsDir}\x64\{#PluginFile}"; DestDir: "{commoncf}\VST3"; Components: vst3; Check: Is64BitInstallMode; Flags: ignoreversion restartreplace
+; 32-bit VST3 -> C:\Program Files (x86)\Common Files\VST3 (scanned by 32-bit hosts, e.g. Cubase 5 32 bits)
+Source: "{#PluginsDir}\x86\{#PluginFile}"; DestDir: "{commoncf32}\VST3"; Components: vst3; Flags: ignoreversion restartreplace
+Source: "{#StandaloneDir}\KoraVox Harmonizer.exe"; DestDir: "{app}"; Components: standalone; Check: Is64BitInstallMode; Flags: ignoreversion
 Source: "..\..\docs\GUIDE.md"; DestDir: "{app}"; DestName: "Guide KoraVox.txt"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "Licence.txt"; Flags: ignoreversion
+
+[InstallDelete]
+; versions 1.0-1.1 installed a bundle folder; remove it so hosts do not list KoraVox twice
+Type: filesandordirs; Name: "{commoncf}\VST3\{#OldBundle}"
 
 [Dirs]
 Name: "{userdocs}\KoraVox\Presets"
 
 [Icons]
-Name: "{group}\KoraVox Harmonizer"; Filename: "{app}\KoraVox Harmonizer.exe"; Components: standalone
+Name: "{group}\KoraVox Harmonizer"; Filename: "{app}\KoraVox Harmonizer.exe"; Components: standalone; Check: Is64BitInstallMode
 Name: "{group}\Guide KoraVox"; Filename: "{app}\Guide KoraVox.txt"
 Name: "{group}\Désinstaller KoraVox"; Filename: "{uninstallexe}"
 
@@ -68,4 +82,4 @@ Name: "{group}\Désinstaller KoraVox"; Filename: "{uninstallexe}"
 Filename: "{app}\Guide KoraVox.txt"; Description: "Lire le guide d'utilisation"; Flags: postinstall shellexec skipifsilent unchecked
 
 [UninstallDelete]
-Type: filesandordirs; Name: "{commoncf64}\VST3\{#PluginBundle}"
+Type: filesandordirs; Name: "{commoncf}\VST3\{#OldBundle}"

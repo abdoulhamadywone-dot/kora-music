@@ -37,11 +37,16 @@ Téléchargez l'installeur dans l'onglet **Releases** (ou dans les *Artifacts* d
 
 | Système | Fichier | Emplacement du plugin |
 |---|---|---|
-| Windows | `KoraVox-Harmonizer-x.y.z-Windows-Setup.exe` | `C:\Program Files\Common Files\VST3` |
+| Windows 10/11 | `KoraVox-Harmonizer-x.y.z-Windows-Setup.exe` | `C:\Program Files\Common Files\VST3` (64 bits) et `C:\Program Files (x86)\Common Files\VST3` (32 bits) |
 | macOS | `KoraVox-Harmonizer-x.y.z-macOS.pkg` | `/Library/Audio/Plug-Ins/VST3` et `Components` |
 | Linux | `KoraVox-Harmonizer-x.y.z-Linux.tar.gz` | `~/.vst3` |
 
-Ensuite, dans Cubase : **Studio > Gestionnaire de plug-ins**, puis *KoraVox Audio > KoraVox Harmonizer*.
+Compatible avec **toutes les versions de Cubase, de Cubase 5 aux plus récentes**, en 32 et en 64 bits : l'installeur
+Windows installe les deux versions du plugin au format VST3 « fichier unique » (`KoraVox.vst3`), reconnu par les
+anciens hôtes comme par les récents. Windows 10 ou 11 est nécessaire.
+
+Dans Cubase, KoraVox est un effet d'insert : catégorie **Pitch Shift**, fabricant *KoraVox Audio* (ou tapez « Kora »
+dans la recherche des Cubase récents).
 Mode d'emploi complet : [docs/GUIDE.md](docs/GUIDE.md).
 
 ## Mises à jour

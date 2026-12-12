@@ -19,27 +19,66 @@ env:
 
 jobs:
   windows:
-    name: Windows (VST3 + installer)
+    # 64-bit and 32-bit plugins (32-bit hosts such as Cubase 5 32 bits can only load a 32-bit plugin)
+    name: Windows ${{ matrix.bits }}-bit (VST3)
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            bits: 64
+            folder: x64
+            machine: '8664'
+            targets: KoraVox_VST3 KoraVox_Standalone koravox_tests koravox_hosttest
+          - arch: Win32
+            bits: 32
+            folder: x86
+            machine: '14C'
+            targets: KoraVox_VST3 koravox_tests koravox_hosttest
     steps:
       - uses: actions/checkout@v5
 
-      - name: Version
-        id: ver
-        shell: bash
-        run: echo "version=$(sed -nE 's/^project\(KoraVox VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
-
       - name: Configure
-        run: cmake -S . -B build -A x64
+        run: cmake -S . -B build -A ${{ matrix.arch }} -DKORAVOX_BUILD_HOSTTEST=ON
 
       - name: Build
-        run: cmake --build build --config Release --parallel --target KoraVox_VST3 KoraVox_Standalone koravox_tests
+        run: cmake --build build --config Release --parallel --target ${{ matrix.targets }}
 
       - name: DSP tests
         continue-on-error: true
         run: build\Release\koravox_tests.exe build
 
-      - name: Validate plugin (pluginval)
+      - name: Single-file VST3 (works in every host, Cubase 5 included)
+        shell: pwsh
+        run: |
+          $dll = Get-ChildItem "build\KoraVox_artefacts\Release\VST3\KoraVox Harmonizer.vst3\Contents" -Recurse -File -Filter "KoraVox Harmonizer.vst3" | Select-Object -First 1
+          if (-not $dll) { Write-Host "::error title=Packaging::plugin DLL not found"; exit 1 }
+          New-Item -ItemType Directory -Force "out\plugins\${{ matrix.folder }}" | Out-Null
+          Copy-Item $dll.FullName "out\plugins\${{ matrix.folder }}\KoraVox.vst3"
+          # check the CPU architecture written in the DLL header (8664 = x64, 14C = x86)
+          $b = [System.IO.File]::ReadAllBytes("out\plugins\${{ matrix.folder }}\KoraVox.vst3")
+          $pe = [BitConverter]::ToInt32($b, 0x3C)
+          $machine = '{0:X}' -f [BitConverter]::ToUInt16($b, $pe + 4)
+          Write-Host "Machine type: $machine (expected ${{ matrix.machine }})"
+          if ($machine -ne '${{ matrix.machine }}') { Write-Host "::error title=Packaging::wrong architecture $machine"; exit 1 }
+          if ('${{ matrix.arch }}' -eq 'x64') {
+            New-Item -ItemType Directory -Force out\standalone | Out-Null
+            Copy-Item "build\KoraVox_artefacts\Release\Standalone\KoraVox Harmonizer.exe" out\standalone\
+          }
+
+      - name: Load the plugin like a DAW (${{ matrix.bits }}-bit host)
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem -Recurse -File -Filter "koravox_hosttest*.exe" build | Select-Object -First 1).FullName
+          if (-not $exe) { $exe = (Get-ChildItem -Recurse -File -Filter "KoraVox Host Test.exe" build | Select-Object -First 1).FullName }
+          Write-Host "Host: $exe"
+          & $exe "out\plugins\${{ matrix.folder }}\KoraVox.vst3"
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error title=Host test::${{ matrix.bits }}-bit plugin failed to load/run in a ${{ matrix.bits }}-bit host"; exit 1 }
+          Write-Host "::notice title=Host test::${{ matrix.bits }}-bit VST3 loads and runs in a ${{ matrix.bits }}-bit host"
+
+      - name: Validate plugin (pluginval, 64-bit only)
+        if: matrix.arch == 'x64'
         continue-on-error: true
         shell: pwsh
         run: |
@@ -48,7 +87,7 @@ jobs:
           # pluginval.exe is a GUI-subsystem app: start it and wait explicitly to get its exit code
           $exe = (Get-ChildItem -Recurse -Filter pluginval.exe pluginval | Select-Object -First 1).FullName
           $p = Start-Process -FilePath $exe -Wait -PassThru -NoNewWindow -RedirectStandardOutput pluginval.log -RedirectStandardError pluginval.err `
-               -ArgumentList '--strictness-level','5','--validate-in-process','--timeout-ms','600000','"build\KoraVox_artefacts\Release\VST3\KoraVox Harmonizer.vst3"'
+               -ArgumentList '--strictness-level','5','--validate-in-process','--timeout-ms','600000','"out\plugins\x64\KoraVox.vst3"'
           $code = $p.ExitCode
           Get-Content pluginval.log | Select-String -Pattern '!!!|FAILED|SUCCESS' | ForEach-Object { Write-Host $_ }
           Get-Content pluginval.log | Select-String -Pattern '!!!' | Select-Object -First 8 | ForEach-Object { Write-Host "::error title=pluginval::$_" }
@@ -58,17 +97,51 @@ jobs:
             exit 1
           } else { Write-Host "::notice title=pluginval::Windows VST3 passed pluginval (strictness 5)" }
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-build-${{ matrix.folder }}
+          path: out/
+
+  windows-installer:
+    name: Windows installer (32 + 64-bit)
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Version
+        id: ver
+        shell: bash
+        run: echo "version=$(sed -nE 's/^project\(KoraVox VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: windows-build-*
+          merge-multiple: true
+          path: out
+
       - name: Build installer (Inno Setup)
         shell: pwsh
         run: |
+          Get-ChildItem -Recurse out | ForEach-Object { Write-Host $_.FullName }
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
-          & $iscc /DAppVersion=${{ steps.ver.outputs.version }} /DBuildDir=..\..\build installer\windows\KoraVox.iss
+          & $iscc /DAppVersion=${{ steps.ver.outputs.version }} /DPluginsDir=..\..\out\plugins /DStandaloneDir=..\..\out\standalone installer\windows\KoraVox.iss
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Zip VST3 (manual install)
         shell: pwsh
-        run: Compress-Archive -Path "build\KoraVox_artefacts\Release\VST3\KoraVox Harmonizer.vst3" -DestinationPath "dist\KoraVox-Harmonizer-${{ steps.ver.outputs.version }}-Windows-VST3.zip"
+        run: |
+          New-Item -ItemType Directory -Force "zip\VST3 64 bits", "zip\VST3 32 bits" | Out-Null
+          Copy-Item out\plugins\x64\KoraVox.vst3 "zip\VST3 64 bits\"
+          Copy-Item out\plugins\x86\KoraVox.vst3 "zip\VST3 32 bits\"
+          Set-Content -Encoding UTF8 zip\LISEZMOI.txt @"
+          KoraVox Harmonizer - installation manuelle (sans installeur)
+          VST3 64 bits\KoraVox.vst3 -> C:\Program Files\Common Files\VST3
+          VST3 32 bits\KoraVox.vst3 -> C:\Program Files (x86)\Common Files\VST3
+          (Cubase 32 bits, par exemple Cubase 5 32 bits, utilise la version 32 bits.)
+          "@
+          Compress-Archive -Path zip\* -DestinationPath "dist\KoraVox-Harmonizer-${{ steps.ver.outputs.version }}-Windows-VST3.zip"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -157,8 +230,9 @@ jobs:
   release:
     name: GitHub release (installers)
     # Publishes/updates the release "v<VERSION>" (VERSION from CMakeLists.txt) on every push to main
-    if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
-    needs: [ windows, macos, linux ]
+    # never publish a release without the Windows installer (the in-plugin updater relies on it)
+    if: ${{ !cancelled() && needs.windows-installer.result == 'success' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+    needs: [ windows-installer, macos, linux ]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

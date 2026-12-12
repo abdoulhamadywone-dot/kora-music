@@ -646,7 +646,16 @@ KoraVoxEditor::KoraVoxEditor(KoraVoxProcessor& p) : AudioProcessorEditor(p), con
     setResizable(true, true);
     setResizeLimits(baseW * 6 / 10, baseH * 6 / 10, baseW * 3 / 2, baseH * 3 / 2);
     if (auto* c = getConstrainer()) c->setFixedAspectRatio((double) baseW / baseH);
-    setSize(baseW * 85 / 100, baseH * 85 / 100);
+    // Open at 85 % of the design size, smaller if the screen is small (older laptops often have
+    // 1366x768 screens: the window and the host's title bar must still fit).
+    float scale = 0.85f;
+    if (auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) {
+        const auto area = display->userArea;
+        scale = juce::jmin(scale, (float) area.getWidth() * 0.95f / (float) baseW,
+                           (float) (area.getHeight() - 60) * 0.95f / (float) baseH);
+    }
+    scale = juce::jmax(0.6f, scale);
+    setSize(juce::roundToInt((float) baseW * scale), juce::roundToInt((float) baseH * scale));
 }
 
 KoraVoxEditor::~KoraVoxEditor() {

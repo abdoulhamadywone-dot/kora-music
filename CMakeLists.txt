@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(KoraVox VERSION 1.1.0 LANGUAGES C CXX)
+project(KoraVox VERSION 1.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -19,6 +19,7 @@ endif()
 
 option(KORAVOX_BUILD_PLUGIN "Build the JUCE plugin" ON)
 option(KORAVOX_BUILD_TESTS "Build the offline DSP tests" ON)
+option(KORAVOX_BUILD_HOSTTEST "Build the VST3 host smoke test (loads the built plugin like a DAW)" OFF)
 
 # ------------------------------------------------------------------ DSP core (pure C++)
 add_library(koravox_dsp STATIC src/dsp/Engine.cpp)
@@ -97,6 +98,15 @@ if (KORAVOX_BUILD_PLUGIN)
         JUCE_DISPLAY_SPLASH_SCREEN=0
         KORAVOX_VERSION="${KORAVOX_REPORTED_VERSION}"
         KORAVOX_UPDATE_REPO="abdoulhamadywone-dot/kora-music")
+
+    if (KORAVOX_BUILD_HOSTTEST)
+        juce_add_console_app(koravox_hosttest PRODUCT_NAME "KoraVox Host Test")
+        target_sources(koravox_hosttest PRIVATE tests/HostSmokeTest.cpp)
+        target_compile_definitions(koravox_hosttest PRIVATE
+            JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1)
+        target_link_libraries(koravox_hosttest PRIVATE
+            juce::juce_audio_processors juce::juce_gui_basics juce::juce_recommended_config_flags ${CMAKE_DL_LIBS})
+    endif()
 
     if (MSVC)
         target_compile_options(KoraVox PRIVATE /utf-8)
