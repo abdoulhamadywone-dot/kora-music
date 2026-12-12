@@ -4,6 +4,7 @@
 #include "../src/dsp/Engine.h"
 #include "../src/dsp/PitchDetector.h"
 #include <chrono>
+#include <cstdlib>
 #include <functional>
 #include <cstdio>
 #include <cstring>
@@ -14,7 +15,11 @@
 using namespace koravox;
 
 static int failures = 0;
-#define CHECK(cond, ...) do { if (!(cond)) { ++failures; std::printf("  FAIL: " __VA_ARGS__); std::printf("\n"); } else { std::printf("  ok:   " __VA_ARGS__); std::printf("\n"); } } while (0)
+static const bool onCI = std::getenv("GITHUB_ACTIONS") != nullptr;
+#define CHECK(cond, ...) do { \
+    if (!(cond)) { ++failures; std::printf("  FAIL: " __VA_ARGS__); std::printf("\n"); \
+                   if (onCI) { std::printf("::error title=DSP test::" __VA_ARGS__); std::printf("\n"); } } \
+    else { std::printf("  ok:   " __VA_ARGS__); std::printf("\n"); } } while (0)
 
 // ------------------------------------------------------------------ synthetic singer
 // Band-limited glottal pulse train through vowel formant resonators, with vibrato,
@@ -183,7 +188,7 @@ int main(int argc, char** argv) {
         }
         float pct = 100.0f * good / std::max(1, total);
         std::printf("  detector: %.1f%% of voiced frames within 25 cents (%d/%d)\n", pct, good, total);
-        CHECK(pct > 95.0f, "pitch detector accuracy > 95%%");
+        CHECK(pct > 95.0f, "pitch detector accuracy > 95%% (got %.1f%%)", pct);
     }
 
     Engine e;
@@ -311,7 +316,7 @@ int main(int argc, char** argv) {
         }
         double before = 100 * errSumIn / std::max(1, cnt), after = 100 * errSum / std::max(1, cnt);
         std::printf("  mean error: input %.1f cents -> corrected %.1f cents\n", before, after);
-        CHECK(after < 15.0, "autotune pulls a flat singer in tune");
+        CHECK(after < 15.0, "autotune pulls a flat singer in tune (%.1f -> %.1f cents)", before, after);
         writeWav(outDir + "/test_autotune_in.wav", x, x, (int) sr);
         writeWav(outDir + "/test_autotune_out.wav", r.L, r.R, (int) sr);
     }
@@ -338,7 +343,7 @@ int main(int argc, char** argv) {
         std::printf("  6 voices + lead + doubler + chain: %.1f%% of one core (%.2fs for %.2fs audio)\n", cpu, r.seconds, audioSec);
         CHECK(finite, "no NaN/Inf");
         CHECK(peak <= 0.95f, "limiter keeps peak <= -0.5 dBFS (peak %.3f)", peak);
-        CHECK(cpu < 35.0, "CPU budget");
+        CHECK(cpu < 35.0, "CPU budget (%.1f%% of one core)", cpu);
         writeWav(outDir + "/demo_choir_in.wav", voice, voice, (int) sr);
         writeWav(outDir + "/demo_choir_out.wav", r.L, r.R, (int) sr);
     }
@@ -355,7 +360,7 @@ int main(int argc, char** argv) {
         float sIn = clickScore(x);
         float sOut = clickScore(std::vector<float>(r.L.begin() + L, r.L.end()));
         std::printf("  click score: input %.1f, harmony %.1f\n", sIn, sOut);
-        CHECK(sOut < std::max(12.0f, sIn * 2.0f), "no clicks / discontinuities in shifted voice");
+        CHECK(sOut < std::max(12.0f, sIn * 2.0f), "no clicks / discontinuities in shifted voice (score %.1f, input %.1f)", sOut, sIn);
     }
 
     // ---------------------------------------------------------------- block-size independence
@@ -368,7 +373,7 @@ int main(int argc, char** argv) {
         for (size_t i = 0; i < a.L.size(); ++i) { diff += std::pow(a.L[i] - b.L[i], 2); ref += a.L[i] * a.L[i]; }
         double db = 10 * std::log10(diff / std::max(ref, 1e-12) + 1e-20);
         std::printf("  difference 64 vs 1024 sample blocks: %.1f dB\n", db);
-        CHECK(db < -40.0, "result does not depend on host buffer size");
+        CHECK(db < -40.0, "result does not depend on host buffer size (%.1f dB)", db);
     }
 
     std::printf("\n%s (%d failure%s)\n", failures ? "FAILED" : "ALL TESTS PASSED", failures, failures == 1 ? "" : "s");
