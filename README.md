@@ -16,20 +16,32 @@ mixage complète, dans un seul plugin **VST3 / AU** pour Cubase, FL Studio, Stud
   - *Intervalle fixe* en demi-tons.
   - *Clavier MIDI* : jouez les notes du chœur au clavier.
 - **Doublage** stéréo (ADT) serré ou large.
-- **Autotune** (quantité et vitesse, du naturel à l'effet robot) et **changeur de voix** (hauteur et formant).
+- **Autotune** inspiré d'Auto-Tune 8 : quantité, vitesse (du naturel à l'effet robot), **Naturel** (correction plus
+  douce sur les notes tenues), **Flex-Tune** (laisse libres les glissés et ornements) et **Vibrato** (0 à 200 %).
+  Affichage en direct de la note chantée et de la note corrigée.
+- **Détection automatique de la tonalité** : chantez quelques phrases, KoraVox trouve la tonalité et la gamme
+  (majeur / mineur) et les règle pour vous.
+- **Changeur de voix** (hauteur et formant).
 - **Chaîne de mixage** : coupe-bas, EQ 4 bandes, de-esseur, compresseur, écho synchronisé au tempo, reverb, limiteur.
-- **27 presets d'usine** (harmonies, doublages, autotune, voix, mixage, espace) et presets utilisateur.
+- **28 presets d'usine** (harmonies, doublages, autotune, voix, mixage, espace) et presets utilisateur.
 - Interface en français, redimensionnable.
 
 ## Qualité audio : pas d'artefacts
-- Transposition **spectrale haute qualité** (bibliothèque [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch))
-  avec **préservation des formants** : les harmonies gardent le timbre naturel, sans effet « chipmunk » ni bruit métallique.
-- Détection de hauteur (YIN) **synchronisée à l'échantillon près** avec l'audio traité : les harmonies changent de note
-  exactement au bon moment.
+- Moteur de transposition **PSOLA synchrone à la hauteur** (depuis la version 1.3) : la voix est découpée période par
+  période, chaque grain étant centré sur une impulsion de la glotte, puis recomposée à la nouvelle hauteur. Les
+  **formants sont préservés** (pas d'effet « chipmunk »), et il n'y a ni bruit métallique ni grondement grave.
+- **Latence divisée par deux** (56 ms au lieu de 121 ms) et **charge CPU 5 fois plus faible**, sans pics : un chœur
+  de 6 voix avec toute la chaîne de mixage utilise environ 4 % d'un cœur. Les pics de calcul causaient les
+  craquements de la version 1.2.
+- Détection de hauteur (YIN + corrélation période par période) **synchronisée à l'échantillon près** avec l'audio
+  traité : les harmonies changent de note exactement au bon moment.
 - Voie sèche alignée sur la latence : la voix lead n'est pas touchée quand l'autotune est à 0 %, ce qui évite tout effet de phase.
 - Anti-sifflantes sur les harmonies, variations « humaines » entre les voix, rampes de gain partout (aucun clic).
-- Tests automatiques ([tests/EngineTest.cpp](tests/EngineTest.cpp)) : justesse des harmonies, absence de clics,
-  indépendance vis-à-vis de la taille de buffer, alignement de la latence, absence de NaN, budget CPU.
+- Tests automatiques ([tests/EngineTest.cpp](tests/EngineTest.cpp)) : justesse des harmonies et de l'autotune,
+  absence de clics, de fuite de la voix d'origine et de grondement grave, détection de tonalité, indépendance
+  vis-à-vis de la taille de buffer, alignement de la latence, absence de NaN, budget CPU et pics de calcul.
+- Outil de rendu hors ligne ([tests/RenderFile.cpp](tests/RenderFile.cpp)) : `koravox_render voix.wav sortie.wav key=11 corr=1 retune=40 v1=2`
+  passe un fichier WAV dans le moteur et affiche les statistiques de temps de calcul.
 - Le plugin est validé avec [pluginval](https://github.com/Tracktion/pluginval) à chaque compilation.
 
 ## Installation
@@ -71,6 +83,4 @@ Pour publier une version : changez `VERSION` dans `CMakeLists.txt`, décrivez le
 
 ## Licence
 KoraVox est distribué sous licence **GNU AGPLv3** (voir [LICENSE](LICENSE)), comme le framework [JUCE](https://juce.com) 8 qu'il utilise.
-Il intègre [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) et
-[Signalsmith Linear](https://github.com/Signalsmith-Audio/linear) (licence MIT, voir `thirdparty/`).
 VST est une marque déposée de Steinberg Media Technologies GmbH. KoraVox n'est affilié ni à Waves, ni à Steinberg.

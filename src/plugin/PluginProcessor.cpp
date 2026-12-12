@@ -66,6 +66,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout KoraVoxProcessor::createLayo
     L.add(fp(ids::retune, "Autotune vitesse", skewed(0, 400, 60), 40, ms));
     L.add(fp(ids::leadPitch, "Voix lead hauteur", NR(-12, 12, 0.01f), 0, semis));
     L.add(fp(ids::leadFormant, "Voix lead formant", NR(-12, 12, 0.01f), 0, semis));
+    L.add(fp(ids::tuneHuman, "Autotune naturel", NR(0, 1, 0.001f), 0, pct));
+    L.add(fp(ids::flexTune, "Autotune flex-tune", NR(0, 1, 0.001f), 0, pct));
+    L.add(fp(ids::tuneVib, "Autotune vibrato", NR(0, 2, 0.001f), 1, pct));
 
     // --- doubler
     L.add(fp(ids::dblLevel, "Doublage niveau", NR(-60, 0, 0.1f), -60, dbs));
@@ -171,6 +174,9 @@ void KoraVoxProcessor::readParams(EngineParams& p) {
     p.retuneMs = f(ids::retune);
     p.leadPitch = f(ids::leadPitch);
     p.leadFormant = f(ids::leadFormant);
+    p.tuneHumanize = f(ids::tuneHuman);
+    p.flexTune = f(ids::flexTune);
+    p.vibrato = f(ids::tuneVib);
     p.doubleLevelDb = f(ids::dblLevel);
     p.doubleWidth = f(ids::dblWidth);
     p.doubleTightness = f(ids::dblTight);

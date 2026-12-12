@@ -2,79 +2,11 @@
 #include "Engine.h"
 #include <cmath>
 
-#if defined(_MSC_VER)
-#pragma warning(push, 0)
-#elif defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wall"
-#pragma GCC diagnostic ignored "-Wextra"
-#pragma GCC diagnostic ignored "-Wshadow"
-#pragma GCC diagnostic ignored "-Wconversion"
-#pragma GCC diagnostic ignored "-Wsign-conversion"
-#pragma GCC diagnostic ignored "-Wfloat-conversion"
-#pragma GCC diagnostic ignored "-Wunused-parameter"
-#endif
-#include <signalsmith-stretch/signalsmith-stretch.h>
-#if defined(_MSC_VER)
-#pragma warning(pop)
-#elif defined(__GNUC__)
-#pragma GCC diagnostic pop
-#endif
-
 namespace koravox {
 
-// ---------------------------------------------------------------------------------------------
-// High-quality spectral pitch shifter (Signalsmith Stretch) with formant preservation.
-class VoiceShifter {
-public:
-    // 120 ms analysis blocks (best quality for voices, down to ~70 Hz). The interval sets how
-    // often the pitch map is updated: harmonies use 30 ms, the pitch-corrected lead uses 10 ms
-    // so fast "hard tune" settings can follow (and flatten) vibrato. Latency is identical.
-    void prepare(double sampleRate, double intervalSeconds) {
-        sr = (float) sampleRate;
-        stretch.configure(1, (int) (sampleRate * 0.12), (int) (sampleRate * intervalSeconds));
-        reset();
-    }
-    void reset() {
-        stretch.reset();
-        stretch.setTransposeSemitones(0);
-        stretch.setFormantSemitones(0, true);
-    }
-    int inputLatency() const { return stretch.inputLatency(); }
-    int outputLatency() const { return stretch.outputLatency(); }
-
-    void set(float shiftSemis, float formantSemis, float f0Hz) {
-        stretch.setTransposeSemitones(shiftSemis);
-        stretch.setFormantSemitones(formantSemis, true); // keep the vocal formants in place
-        // Always give the formant analysis a valid fundamental: the library's own estimate
-        // returns 0 on silence, which leads to a division by zero inside the formant envelope.
-        float base = (f0Hz > 40.0f && f0Hz < 2000.0f) ? f0Hz : 200.0f;
-        stretch.setFormantBase(base / sr);
-    }
-    // Returns false (and outputs silence) if the shifter produced non-finite samples;
-    // the shifter is then reset so a numerical problem can never turn into noise.
-    bool process(const float* in, float* out, int n) {
-        const float* ins[1] = { in };
-        float* outs[1] = { out };
-        stretch.process(ins, n, outs, n);
-        bool ok = true;
-        for (int i = 0; i < n; ++i) if (!std::isfinite(out[i]) || std::fabs(out[i]) > 64.0f) { ok = false; break; }
-        if (!ok) {
-            std::fill(out, out + n, 0.0f);
-            stretch.reset();
-        }
-        return ok;
-    }
-private:
-    float sr = 48000;
-    signalsmith::stretch::SignalsmithStretch<float> stretch{ 0x4b6f7261L };
-};
-
-// ---------------------------------------------------------------------------------------------
 Engine::Engine() {
-    lead = std::make_unique<VoiceShifter>();
-    for (auto& v : voices) v = std::make_unique<VoiceShifter>();
     for (auto& t : voiceTargets) t.store(0.0f);
+    for (auto& h : keyHist) h.store(0.0f);
 }
 Engine::~Engine() = default;
 
@@ -84,13 +16,17 @@ void Engine::prepare(double sampleRate, int maxBlockSize) {
     const float fsr = (float) sr;
 
     detector.prepare(sr);
-    lead->prepare(sr, 0.01);
-    for (auto& v : voices) v->prepare(sr, 0.03);
-    inLat = lead->inputLatency();
-    latency = lead->inputLatency() + lead->outputLatency();
+    marks.prepare(sr, detector.maxLagSamples());
+    const float tMax = marks.maxPeriod();
+    // Output time = input time - latency. A grain needed for output sample t comes from a mark at
+    // most ~2 periods later, and that mark is analysed once `lookahead` more input has arrived.
+    latency = marks.lookahead() + (int) std::ceil(2.0f * tMax) + 2;
+    ring.prepare(latency + 64 + (int) std::ceil(4.0f * tMax) + 256);
+    leadVoice.prepare((int) std::ceil(4.0f * tMax) + 512);
+    for (auto& v : voices) v.prepare((int) std::ceil(4.0f * tMax) + 512);
+    ctl.assign((size_t) MarkTracker::kCap, std::array<GrainControl, kCtl> {});
 
-    const size_t n = (size_t) maxBlock;
-    for (auto* b : { &monoIn, &dryL, &dryR, &leadOut, &voiceOut, &busL, &busR, &tmp }) b->assign(n, 0.0f);
+    for (auto* b : { &monoIn, &dryL, &dryR, &leadOut, &voiceOut, &busL, &busR }) b->assign(64, 0.0f);
 
     const int extra = (int) (0.12 * sr);
     dryDelayL.prepare(latency + 8);
@@ -122,20 +58,32 @@ void Engine::prepare(double sampleRate, int maxBlockSize) {
 
 void Engine::reset() {
     detector.reset();
-    lead->reset();
-    for (auto& v : voices) v->reset();
+    ring.clear();
+    marks.reset();
+    leadVoice.reset();
+    for (auto& v : voices) v.reset();
+    for (auto& c : ctl) c = std::array<GrainControl, kCtl> {};
     dryDelayL.clear(); dryDelayR.clear(); monoDelay.clear();
     for (auto& d : voiceDelay) d.clear();
     leadQuant.reset(); harmQuant.reset(); chromQuant.reset();
-    leadCorrSmooth = 0;
+    lastLeadNote = -1000;
+    leadSvf1 = leadSvf2 = 0;
+    leadCorr = 0; noteAge = 0; unvoicedTime = 1.0f;
+    hasPitch = false; lastMidi = 0;
     voiceShiftSmooth.fill(0); voiceShiftInit.fill(false);
-    voiceGain.fill(0); voiceDelaySmooth.fill(0); voiceWasOn.fill(false);
+    voiceGainCtl.fill(0); voiceWasOn.fill(false); voiceTail.fill(0);
+    voiceDelaySmooth.fill(0);
     dblDelaySmooth.fill(0);
-    gateGain = 1; leadProcMix = 0; hasPitch = false; lastF0 = 0;
+    leadProcMix = 0; leadVoicedMix = 0; outHint = 0;
     gLead.reset(1); gDouble.reset(0); gHarm.reset(1); gIn.reset(1); gOut.reset(1); gMix.reset(1);
     eq.reset(); deEsser.reset(); comp.reset(); echo.reset(); reverb.reset(); limiter.reset();
     envIn = envOut = 0;
-    time = 0;
+}
+
+int Engine::lateGrains() const {
+    int n = leadVoice.lateGrains;
+    for (auto& v : voices) n += v.lateGrains;
+    return n;
 }
 
 bool Engine::computeHarmonyShift(const EngineParams& p, int vi, float midi, int nScale, int nChrom,
@@ -174,6 +122,156 @@ bool Engine::computeHarmonyShift(const EngineParams& p, int vi, float midi, int 
     return true;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Key detection: Krumhansl-Kessler key profiles correlated with the histogram of sung notes.
+KeyEstimate Engine::estimateKey(const float* h) {
+    static const float major[12] = { 6.35f, 2.23f, 3.48f, 2.33f, 4.38f, 4.09f, 2.52f, 5.19f, 2.39f, 3.66f, 2.29f, 2.88f };
+    static const float minor[12] = { 6.33f, 2.68f, 3.52f, 5.38f, 2.60f, 3.53f, 2.54f, 4.75f, 3.98f, 2.69f, 3.34f, 3.17f };
+    KeyEstimate r;
+    float total = 0;
+    for (int i = 0; i < 12; ++i) total += std::max(0.0f, h[i]);
+    r.seconds = total;
+    if (total < 1.5f) return r;
+    auto pearson = [&](const float* prof, int key) {
+        float mx = 0, my = 0;
+        for (int i = 0; i < 12; ++i) { mx += h[(i + key) % 12]; my += prof[i]; }
+        mx /= 12; my /= 12;
+        float sxy = 0, sxx = 0, syy = 0;
+        for (int i = 0; i < 12; ++i) {
+            float a = h[(i + key) % 12] - mx, b = prof[i] - my;
+            sxy += a * b; sxx += a * a; syy += b * b;
+        }
+        return sxy / std::sqrt(sxx * syy + 1e-12f);
+    };
+    float c[24];
+    int best = 0;
+    for (int k = 0; k < 24; ++k) {
+        c[k] = pearson(k < 12 ? major : minor, k % 12);
+        if (c[k] > c[best]) best = k;
+    }
+    // the relative major/minor uses the same notes: it is not a competitor for the harmonies
+    const int relative = best < 12 ? 12 + (best + 9) % 12 : (best - 12 + 3) % 12;
+    float second = -1;
+    for (int k = 0; k < 24; ++k) if (k != best && k != relative) second = std::max(second, c[k]);
+    r.key = best % 12;
+    r.minor = best >= 12;
+    r.confidence = std::clamp(c[best], 0.0f, 1.0f) * std::clamp(0.35f + (c[best] - second) / 0.2f, 0.0f, 1.0f)
+                   * std::clamp(total / 6.0f, 0.3f, 1.0f);
+    return r;
+}
+
+KeyEstimate Engine::getKeyEstimate() const {
+    float h[12];
+    for (int i = 0; i < 12; ++i) h[i] = keyHist[(size_t) i].load(std::memory_order_relaxed);
+    return estimateKey(h);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Control of every voice for one pitch mark (called once per period, in time order).
+void Engine::controlMark(int64_t k, const PitchMark& m, const EngineParams& p, const int* midiNotes, int numMidiNotes) {
+    const float fsr = (float) sr;
+    const float dt = std::max(1.0f, m.prevSpacing) / fsr;
+    const uint16_t keyMask = transposeMask(scaleMask(p.scale), p.key);
+
+    int nScale = -1000, nChrom = -1000;
+    if (m.voiced) {
+        hasPitch = true;
+        lastMidi = m.midi;
+        nScale = harmQuant.process(m.midi, keyMask);
+        nChrom = chromQuant.process(m.midi, 0xFFF);
+    } else if (hasPitch) {
+        nScale = harmQuant.current; nChrom = chromQuant.current;
+    }
+    detectedMidi.store(m.voiced ? m.midi : 0.0f);
+    detectedVoiced.store(m.voiced);
+
+    // key detection: in-tune, clearly pitched periods count most
+    if (m.voiced && keyListening.load(std::memory_order_relaxed)) {
+        const int nr = (int) std::lround(m.midi);
+        const float dev = std::fabs(m.midi - (float) nr);
+        const float w = dt * std::max(0.0f, 1.0f - 2.5f * dev) * std::clamp((m.clarity - 0.5f) / 0.4f, 0.0f, 1.0f);
+        auto& slot = keyHist[(size_t) (((nr % 12) + 12) % 12)];
+        slot.store(slot.load(std::memory_order_relaxed) + w, std::memory_order_relaxed);
+    }
+
+    auto& c = ctl[(size_t) (k & (MarkTracker::kCap - 1))];
+
+    // ---- lead: Auto-Tune style pitch correction
+    //  d    = deviation of this period from the target note (semitones)
+    //  vibC = the vibrato part of the sung pitch (pitch minus its 2.5 Hz low-pass), scaled by the
+    //         Vibrato control before correction (100 % = untouched)
+    //  The correction follows the deviation through a one-pole filter whose time constant is the
+    //  retune speed (classic Auto-Tune behaviour: 0 ms = instant / robot, slower = natural).
+    //  "Naturel" slows it down on held notes only; Flex-Tune corrects only near the target note.
+    float leadShift = p.leadPitch;
+    if (m.voiced) {
+        const int target = leadQuant.process(m.midi, keyMask);
+        const bool onset = unvoicedTime > 0.04f;
+        if (onset || std::fabs(m.midi - leadSvf2) > 1.0f) { leadSvf1 = 0; leadSvf2 = m.midi; }
+        else {
+            const float g = std::tan(kPi * 2.5f * std::min(dt, 0.05f)), k2 = 1.41421356f;
+            const float a1 = 1.0f / (1.0f + g * (g + k2)), a2 = g * a1, a3 = g * a2;
+            const float v3 = m.midi - leadSvf2;
+            const float v1 = a1 * leadSvf1 + a2 * v3;
+            const float v2 = leadSvf2 + a2 * leadSvf1 + a3 * v3;
+            leadSvf1 = 2.0f * v1 - leadSvf1;
+            leadSvf2 = 2.0f * v2 - leadSvf2;
+        }
+        const float vibC = std::clamp(m.midi - leadSvf2, -1.0f, 1.0f);
+        const float vibAdd = (std::clamp(p.vibrato, 0.0f, 2.0f) - 1.0f) * vibC;
+
+        if (onset || target != lastLeadNote) noteAge = 0;
+        lastLeadNote = target;
+        unvoicedTime = 0;
+        noteAge += dt;
+
+        const float d = m.midi - (float) target;
+        float w = 1.0f;
+        if (p.flexTune > 0.001f) {
+            const float z = 0.6f - 0.55f * std::clamp(p.flexTune, 0.0f, 1.0f);
+            const float u = std::clamp((std::fabs(d) - z) / 0.25f, 0.0f, 1.0f);
+            w = 1.0f - u * u * (3.0f - 2.0f * u);
+        }
+        const float ct = std::clamp(w * (d + vibAdd), -2.0f, 2.0f);
+        const float held = std::clamp((noteAge - 0.08f) / 0.25f, 0.0f, 1.0f);
+        const float tau = 0.001f * std::max(0.0f, p.retuneMs) + std::clamp(p.tuneHumanize, 0.0f, 1.0f) * held * 0.25f;
+        const float aC = tau > 1.0e-4f ? std::exp(-dt / tau) : 0.0f;
+        leadCorr = onset ? ct : aC * leadCorr + (1.0f - aC) * ct;
+        const float pitchChange = vibAdd - std::clamp(p.correction, 0.0f, 1.0f) * leadCorr;
+        leadShift = p.leadPitch + pitchChange;
+        correctedMidi.store(m.midi + pitchChange);
+    } else {
+        unvoicedTime += dt;
+        correctedMidi.store(0.0f);
+    }
+    c[0] = { leadShift, 1.0f };
+
+    // ---- harmony voices
+    const float glideA = std::exp(-dt / (0.001f * std::max(p.glideMs, 3.0f)));
+    const float gateUnvoiced = 1.0f - std::clamp(p.sibilanceGate, 0.0f, 1.0f);
+    const float gA = std::exp(-dt / 0.012f);
+    const int stepSamples = std::max(1, (int) std::lround(m.prevSpacing));
+    for (int vi = 0; vi < kNumVoices; ++vi) {
+        const VoiceParams& v = p.voices[(size_t) vi];
+        float shift = 0;
+        const float midiNow = m.voiced ? m.midi : lastMidi;
+        const bool active = v.on && computeHarmonyShift(p, vi, midiNow, nScale, nChrom, midiNotes, numMidiNotes, shift);
+        float& sm = voiceShiftSmooth[(size_t) vi];
+        if (active) {
+            if (!voiceShiftInit[(size_t) vi]) { sm = shift; voiceShiftInit[(size_t) vi] = true; }
+            if (m.voiced) sm = glideA * sm + (1.0f - glideA) * shift;
+        }
+        const float drift = driftPitch[(size_t) vi].advance(stepSamples) * p.humanize * 10.0f; // cents
+        const float gTarget = active ? (m.voiced ? 1.0f : gateUnvoiced) : 0.0f;
+        float& g = voiceGainCtl[(size_t) vi];
+        g = gA * g + (1.0f - gA) * gTarget;
+        if (gTarget == 0.0f && g < 1.0e-4f) g = 0.0f;
+        c[(size_t) vi + 1] = { sm + (v.detuneCents + drift) * 0.01f, g };
+        voiceTargets[vi].store(active && hasPitch ? lastMidi + sm : 0.0f);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 void Engine::process(const float* const* in, int numIn, float* const* out, int numOut, int numSamples,
                      const EngineParams& p, const int* midiNotes, int numMidiNotes) {
     // per-block parameter updates
@@ -207,7 +305,7 @@ void Engine::process(const float* const* in, int numIn, float* const* out, int n
 
     int done = 0;
     while (done < numSamples) {
-        int n = std::min({ 64, numSamples - done, maxBlock });
+        const int n = std::min(64, numSamples - done);
         // gather input for this chunk (in & out may alias, so copy first)
         float peakIn = 0;
         for (int i = 0; i < n; ++i) {
@@ -219,7 +317,7 @@ void Engine::process(const float* const* in, int numIn, float* const* out, int n
             peakIn = std::max(peakIn, std::max(std::fabs(l), std::fabs(r)));
         }
         envIn = std::max(peakIn, envIn * 0.97f);
-        processChunk(0, n, p, midiNotes, numMidiNotes);
+        processChunk(n, p, midiNotes, numMidiNotes);
         for (int i = 0; i < n; ++i) {
             if (numOut > 1) {
                 out[0][done + i] = busL[(size_t) i];
@@ -236,71 +334,71 @@ void Engine::process(const float* const* in, int numIn, float* const* out, int n
     meterDeEss.store(deEsser.lastGrDb);
 }
 
-void Engine::processChunk(int, int n, const EngineParams& p, const int* midiNotes, int numMidiNotes) {
+void Engine::processChunk(int n, const EngineParams& p, const int* midiNotes, int numMidiNotes) {
     const float fsr = (float) sr;
     const float* mono = monoIn.data();
 
-    // ---- pitch analysis, aligned with the stretcher's processing time
-    detector.push(mono, n);
-    const int64_t procTime = time + n - inLat;
-    const PitchFrame fr = detector.frameAt(procTime);
-    float m = fr.midi;
-    if (fr.voiced) { hasPitch = true; lastF0 = fr.f0; }
-    detectedMidi.store(fr.voiced ? fr.midi : 0.0f);
-    detectedVoiced.store(fr.voiced);
+    if (keyResetPending.exchange(false))
+        for (auto& h : keyHist) h.store(0.0f);
 
-    const uint16_t keyMask = transposeMask(scaleMask(p.scale), p.key);
-    int nScale = -1000, nChrom = -1000;
-    if (hasPitch && m > 0) {
-        if (fr.voiced) {
-            nScale = harmQuant.process(m, keyMask);
-            nChrom = chromQuant.process(m, 0xFFF);
-        } else {
-            nScale = harmQuant.current; nChrom = chromQuant.current;
-        }
+    for (int vi = 0; vi < kNumVoices; ++vi) {
+        const bool on = p.voices[(size_t) vi].on;
+        if (on && !voiceWasOn[(size_t) vi]) { voices[(size_t) vi].reset(); voiceShiftInit[(size_t) vi] = false; }
+        voiceTail[(size_t) vi] = on ? latency + 4096 : std::max(0, voiceTail[(size_t) vi] - n);
+        voiceWasOn[(size_t) vi] = on;
     }
+
+    // ---- analysis: one pitch mark per period, each one controlled as soon as it exists
+    ring.push(mono, n);
+    detector.push(mono, n);
+    marks.run(ring, detector, [&](int64_t k, const PitchMark& m) { controlMark(k, m, p, midiNotes, numMidiNotes); });
+
+    const int64_t o = ring.written - n - latency; // input time of this chunk's first output sample
+    auto ctlOf = [this](int idx) {
+        return [this, idx](int64_t k) { return ctl[(size_t) (k & (MarkTracker::kCap - 1))][(size_t) idx]; };
+    };
 
     // ---- lead: pitch correction + voice changer
-    if (fr.voiced) {
-        int target = leadQuant.process(m, keyMask);
-        float corr = std::clamp((float) target - m, -1.0f, 1.0f);
-        float a = p.retuneMs <= 0.5f ? 0.0f : std::exp(-(float) n / (0.001f * p.retuneMs * fsr));
-        leadCorrSmooth = a * leadCorrSmooth + (1.0f - a) * corr;
-        correctedMidi.store(m + p.correction * leadCorrSmooth);
+    const bool needLead = p.correction > 0.001f || std::fabs(p.leadPitch) > 0.001f || std::fabs(p.leadFormant) > 0.001f
+                          || std::fabs(p.vibrato - 1.0f) > 0.005f;
+    const float procStep = (float) n / (0.03f * fsr);
+    const float pm0 = leadProcMix;
+    const float pm1 = needLead ? std::min(1.0f, leadProcMix + procStep) : std::max(0.0f, leadProcMix - procStep);
+    leadProcMix = pm1;
+    if (needLead || pm0 > 0.0f) {
+        leadVoice.render(o, n, marks, ring, std::exp2(p.leadFormant / 12.0f), ctlOf(0), leadOut.data());
     } else {
-        correctedMidi.store(0.0f);
+        if (leadVoice.isStarted()) leadVoice.reset();
+        std::fill(leadOut.begin(), leadOut.begin() + n, 0.0f);
     }
-    const bool needLead = p.correction > 0.001f || std::fabs(p.leadPitch) > 0.001f || std::fabs(p.leadFormant) > 0.001f;
-    lead->set(p.leadPitch + p.correction * leadCorrSmooth, p.leadFormant, lastF0);
-    lead->process(mono, leadOut.data(), n);
+    // consonants and breaths are passed through untouched (unless the formants are shifted)
+    float lv0 = leadVoicedMix, lv1 = lv0;
+    {
+        bool voicedOut = false;
+        const int64_t cnt = marks.size();
+        if (cnt > 0) {
+            const double t = (double) o + 0.5 * n;
+            int64_t k = std::clamp(outHint, marks.oldest(), cnt - 1);
+            while (k + 1 < cnt && std::fabs(marks[k + 1].pos - t) <= std::fabs(marks[k].pos - t)) ++k;
+            outHint = k;
+            voicedOut = marks[k].voiced;
+        }
+        const float target = (voicedOut || std::fabs(p.leadFormant) > 0.01f) ? 1.0f : 0.0f;
+        const float step = (float) n / (0.006f * fsr);
+        lv1 = target > lv0 ? std::min(target, lv0 + step) : std::max(target, lv0 - step);
+        leadVoicedMix = lv1;
+    }
 
     // ---- harmony voices
     std::fill(busL.begin(), busL.begin() + n, 0.0f);
     std::fill(busR.begin(), busR.begin() + n, 0.0f);
-    const float glideA = std::exp(-(float) n / (0.001f * std::max(p.glideMs, 3.0f) * fsr));
-    const float voiceRamp = (float) n / (0.02f * fsr);
     for (int vi = 0; vi < kNumVoices; ++vi) {
         const VoiceParams& v = p.voices[(size_t) vi];
-        auto& shifter = *voices[(size_t) vi];
-        float shift = 0;
-        bool active = v.on && computeHarmonyShift(p, vi, m, nScale, nChrom, midiNotes, numMidiNotes, shift);
-        if (v.on && !voiceWasOn[(size_t) vi]) { shifter.reset(); voiceShiftInit[(size_t) vi] = false; }
-        voiceWasOn[(size_t) vi] = v.on;
-
-        float& g = voiceGain[(size_t) vi];
-        float gTarget = active ? 1.0f : 0.0f;
-        if (!v.on && g <= 0.0f) { voiceTargets[(size_t) vi].store(0.0f); continue; }
-
-        if (active) {
-            if (!voiceShiftInit[(size_t) vi]) { voiceShiftSmooth[(size_t) vi] = shift; voiceShiftInit[(size_t) vi] = true; }
-            voiceShiftSmooth[(size_t) vi] = glideA * voiceShiftSmooth[(size_t) vi] + (1.0f - glideA) * shift;
+        if (!v.on && voiceTail[(size_t) vi] <= 0) {
+            if (voices[(size_t) vi].isStarted()) voices[(size_t) vi].reset();
+            continue;
         }
-        float drift = driftPitch[(size_t) vi].advance(n) * p.humanize * 10.0f; // cents
-        float totalShift = voiceShiftSmooth[(size_t) vi] + (v.detuneCents + drift) * 0.01f;
-        voiceTargets[(size_t) vi].store(active && hasPitch ? m + voiceShiftSmooth[(size_t) vi] : 0.0f);
-
-        shifter.set(totalShift, v.formant, lastF0);
-        shifter.process(mono, voiceOut.data(), n);
+        voices[(size_t) vi].render(o, n, marks, ring, std::exp2(v.formant / 12.0f), ctlOf(vi + 1), voiceOut.data());
 
         // timing humanisation + delay
         float tdrift = 0.5f + 0.5f * driftTime[(size_t) vi].advance(n);
@@ -308,38 +406,21 @@ void Engine::processChunk(int, int n, const EngineParams& p, const int* midiNote
         float& ds = voiceDelaySmooth[(size_t) vi];
         if (ds <= 0.0f) ds = delayTarget;
 
-        float level = dbToGain(v.levelDb);
-        float pan = std::clamp(v.pan, -1.0f, 1.0f);
-        float pl = std::cos((pan + 1.0f) * kPi * 0.25f), pr = std::sin((pan + 1.0f) * kPi * 0.25f);
-        float g0 = g;
-        float g1 = gTarget > g ? std::min(1.0f, g + voiceRamp) : std::max(0.0f, g - voiceRamp);
+        const float level = dbToGain(v.levelDb);
+        const float pan = std::clamp(v.pan, -1.0f, 1.0f);
+        const float pl = std::cos((pan + 1.0f) * kPi * 0.25f) * level, pr = std::sin((pan + 1.0f) * kPi * 0.25f) * level;
         auto& dl = voiceDelay[(size_t) vi];
         const float dA = std::exp(-1.0f / (0.08f * fsr));
         for (int i = 0; i < n; ++i) {
             dl.push(voiceOut[(size_t) i]);
             ds = dA * ds + (1.0f - dA) * delayTarget;
-            float y = dl.read(ds);
-            float gg = (g0 + (g1 - g0) * ((float) (i + 1) / (float) n)) * level;
-            busL[(size_t) i] += y * gg * pl;
-            busR[(size_t) i] += y * gg * pr;
+            const float y = dl.read(ds);
+            busL[(size_t) i] += y * pl;
+            busR[(size_t) i] += y * pr;
         }
-        g = g1;
     }
 
-    // ---- sibilance gate for the harmonies (decided at output time)
-    const PitchFrame fo = detector.frameAt(time + n / 2 - latency);
-    float gateTarget = (fo.sibilant || (!fo.voiced && fo.rmsDb > -50.0f)) ? 1.0f - p.sibilanceGate : 1.0f;
-    float gateA = std::exp(-(float) n / (0.001f * (gateTarget < gateGain ? 4.0f : 25.0f) * fsr));
-    float gate0 = gateGain;
-    gateGain = gateA * gateGain + (1.0f - gateA) * gateTarget;
-
     // ---- lead / doubles / mix
-    const float procTarget = needLead ? 1.0f : 0.0f;
-    const float procStep = (float) n / (0.03f * fsr);
-    float pm0 = leadProcMix;
-    float pm1 = procTarget > leadProcMix ? std::min(1.0f, leadProcMix + procStep) : std::max(0.0f, leadProcMix - procStep);
-    leadProcMix = pm1;
-
     const float tight = std::clamp(p.doubleTightness, 0.0f, 1.0f);
     const float baseMs[2] = { 9.0f + 22.0f * (1.0f - tight), 13.0f + 26.0f * (1.0f - tight) };
     const float modRate[2] = { 0.7f, 0.9f };
@@ -356,30 +437,29 @@ void Engine::processChunk(int, int n, const EngineParams& p, const int* midiNote
     const float dsA = std::exp(-1.0f / (0.05f * fsr));
 
     float peakOut = 0;
-    float grMax = 0;
     for (int i = 0; i < n; ++i) {
-        float t = (float) (i + 1) / (float) n;
+        const float t = (float) (i + 1) / (float) n;
         dryDelayL.push(dryL[(size_t) i]);
         dryDelayR.push(dryR[(size_t) i]);
         monoDelay.push(mono[i]);
-        float dl = dryDelayL.readInt(latency), dr = dryDelayR.readInt(latency);
-        float pm = pm0 + (pm1 - pm0) * t;
-        float lo = leadOut[(size_t) i];
-        float leadL = dl * (1.0f - pm) + lo * pm;
-        float leadR = dr * (1.0f - pm) + lo * pm;
-        float gl = gLead.next();
+        const float dl = dryDelayL.readInt(latency + 1), dr = dryDelayR.readInt(latency + 1);
+        const float pm = (pm0 + (pm1 - pm0) * t) * (lv0 + (lv1 - lv0) * t);
+        const float lo = leadOut[(size_t) i];
+        const float leadL = dl * (1.0f - pm) + lo * pm;
+        const float leadR = dr * (1.0f - pm) + lo * pm;
+        const float gl = gLead.next();
 
         float dblL = 0, dblR = 0;
-        float gd = gDouble.next();
+        const float gd = gDouble.next();
         if (gd > 0.0f) {
             for (int k = 0; k < 2; ++k) {
                 dblDelaySmooth[(size_t) k] = dsA * dblDelaySmooth[(size_t) k] + (1.0f - dsA) * dblTarget[k];
-                float y = monoDelay.read(dblDelaySmooth[(size_t) k]);
+                const float y = monoDelay.read(dblDelaySmooth[(size_t) k]);
                 dblL += y * dPanL[k];
                 dblR += y * dPanR[k];
             }
         }
-        float gh = gHarm.next() * (gate0 + (gateGain - gate0) * t);
+        const float gh = gHarm.next();
         float L = leadL * gl + dblL * gd + busL[(size_t) i] * gh;
         float R = leadR * gl + dblR * gd + busR[(size_t) i] * gh;
 
@@ -388,17 +468,16 @@ void Engine::processChunk(int, int n, const EngineParams& p, const int* midiNote
         R = eq.process(1, R);
         deEsser.process(L, R);
         comp.process(L, R);
-        grMax = std::min(grMax, comp.lastGrDb);
         float eL = 0, eR = 0, rL = 0, rR = 0;
         if (p.echoMix > 0.0005f) echo.process(L, R, eL, eR);
         if (p.reverbMix > 0.0005f) reverb.process(L, R, rL, rR);
         L += eL * p.echoMix + rL * p.reverbMix;
         R += eR * p.echoMix + rR * p.reverbMix;
 
-        float mx = gMix.next();
+        const float mx = gMix.next();
         L = dl * (1.0f - mx) + L * mx;
         R = dr * (1.0f - mx) + R * mx;
-        float go = gOut.next();
+        const float go = gOut.next();
         L *= go; R *= go;
         limiter.process(L, R);
         busL[(size_t) i] = L;
@@ -406,7 +485,6 @@ void Engine::processChunk(int, int n, const EngineParams& p, const int* midiNote
         peakOut = std::max(peakOut, std::max(std::fabs(L), std::fabs(R)));
     }
     envOut = std::max(peakOut, envOut * 0.97f);
-    time += n;
 }
 
 } // namespace koravox

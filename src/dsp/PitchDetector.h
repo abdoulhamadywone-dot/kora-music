@@ -87,6 +87,10 @@ public:
 
     int64_t time() const { return inputTime; }
 
+    // Upper bound of the delay between a frame's centre and the input time at which that frame
+    // exists: frameAt(t) is final (never changes later) once time() >= t + maxLagSamples().
+    int maxLagSamples() const { return (int) std::ceil((float) (W + tauMax + 2) * (float) decim * 0.5f) + (hop + 1) * decim; }
+
 private:
     void analyse() {
         // linearise the ring NEWEST FIRST: YIN then always uses the most recent W + tau

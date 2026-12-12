@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(KoraVox VERSION 1.2.0 LANGUAGES C CXX)
+project(KoraVox VERSION 1.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -23,12 +23,8 @@ option(KORAVOX_BUILD_HOSTTEST "Build the VST3 host smoke test (loads the built p
 
 # ------------------------------------------------------------------ DSP core (pure C++)
 add_library(koravox_dsp STATIC src/dsp/Engine.cpp)
-target_include_directories(koravox_dsp PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp
-    ${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/signalsmith-stretch/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/signalsmith-linear/include)
+target_include_directories(koravox_dsp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp)
 if (MSVC)
-    # strict IEEE maths: the spectral code relies on inf/NaN-safe comparisons
     target_compile_options(koravox_dsp PRIVATE /O2 /fp:precise)
 else()
     target_compile_options(koravox_dsp PRIVATE -O3)
@@ -42,6 +38,9 @@ if (KORAVOX_BUILD_TESTS)
     if (NOT MSVC)
         target_compile_options(koravox_tests PRIVATE -O2)
     endif()
+    # developer tool: process a real recording, e.g. koravox_render voice.wav out.wav key=11 corr=1
+    add_executable(koravox_render tests/RenderFile.cpp)
+    target_link_libraries(koravox_render PRIVATE koravox_dsp)
 endif()
 
 # ------------------------------------------------------------------ Plugin

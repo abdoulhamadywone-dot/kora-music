@@ -3,6 +3,7 @@
 #include "Music.h"
 #include "Filters.h"
 #include "PitchDetector.h"
+#include "Psola.h"
 #include "Effects.h"
 #include <array>
 #include <atomic>
@@ -31,12 +32,15 @@ struct EngineParams {
     int chordRoot = 0;
     ChordType chord = ChordType::Major;
 
-    // Lead voice (pitch correction / voice changer)
+    // Lead voice (pitch correction / voice changer), Auto-Tune style controls
     float leadLevelDb = 0.0f;
     bool leadMute = false;
-    float correction = 0.0f;           // 0..1
-    float retuneMs = 50.0f;
-    float leadPitch = 0.0f;            // semitones
+    float correction = 0.0f;           // 0..1 amount of correction
+    float retuneMs = 50.0f;            // retune speed: 0 = instant (robot) .. 400 = very gentle
+    float tuneHumanize = 0.0f;         // 0..1 slower retune on sustained notes ("Naturel")
+    float flexTune = 0.0f;             // 0..1 correct only notes sung close to the target
+    float vibrato = 1.0f;              // 0..2 scale of the singer's own vibrato (1 = unchanged)
+    float leadPitch = 0.0f;            // semitones (transpose)
     float leadFormant = 0.0f;          // semitones
 
     // Doubler
@@ -50,7 +54,7 @@ struct EngineParams {
     float glideMs = 40.0f;
     float harmonySnap = 0.5f;          // 0 = follow singer's intonation, 1 = perfectly in tune
     float humanize = 0.4f;             // 0..1
-    float sibilanceGate = 0.7f;        // 0..1
+    float sibilanceGate = 0.7f;        // 0..1 how much consonants are removed from the harmonies
     std::array<VoiceParams, kNumVoices> voices{};
 
     // Mixing chain
@@ -68,8 +72,13 @@ struct EngineParams {
     double bpm = 120.0;
 };
 
-// Lightweight wrapper so the stretcher implementation stays out of the header
-class VoiceShifter;
+// Result of the key detection (pitch-class histogram of the sung notes vs. key profiles)
+struct KeyEstimate {
+    int key = -1;            // 0..11, -1 = not enough singing heard yet
+    bool minor = false;
+    float confidence = 0;    // 0..1
+    float seconds = 0;       // amount of in-tune singing analysed
+};
 
 class Engine {
 public:
@@ -83,8 +92,7 @@ public:
     void process(const float* const* in, int numIn, float* const* out, int numOut, int numSamples,
                  const EngineParams& p, const int* midiNotes, int numMidiNotes);
 
-    // The stretcher delays by (input + output latency - 1); the dry path is matched to that.
-    int getLatencySamples() const { return latency - 1 + limiter.latency(); }
+    int getLatencySamples() const { return latency + limiter.latency(); }
 
     // Metering / UI feedback (written on the audio thread)
     std::atomic<float> meterIn{ -100.0f }, meterOut{ -100.0f }, meterGr{ 0.0f }, meterDeEss{ 0.0f };
@@ -93,47 +101,69 @@ public:
     std::atomic<float> voiceTargets[kNumVoices];
     std::atomic<float> correctedMidi{ 0.0f };
 
+    // Key detection: start (clears what was heard), read the estimate at any time, stop.
+    void startKeyDetection() { keyResetPending.store(true); keyListening.store(true); }
+    void stopKeyDetection() { keyListening.store(false); }
+    bool isDetectingKey() const { return keyListening.load(); }
+    KeyEstimate getKeyEstimate() const;
+    static KeyEstimate estimateKey(const float histogram[12]);
+
     // Shift (in semitones) the given voice should apply for sung pitch `midi`.
     // Exposed for tests. Returns false if the voice should be silent.
     static bool computeHarmonyShift(const EngineParams& p, int voiceIndex, float midi,
                                     int quantisedScaleNote, int quantisedChromatic,
                                     const int* midiNotes, int numMidiNotes, float& shiftOut);
 
+    // Diagnostics for tests: grains that arrived too late to be complete (must stay 0).
+    int lateGrains() const;
+
 private:
-    void processChunk(int offset, int n, const EngineParams& p, const int* midiNotes, int numMidiNotes);
+    void processChunk(int n, const EngineParams& p, const int* midiNotes, int numMidiNotes);
+    void controlMark(int64_t k, const PitchMark& m, const EngineParams& p, const int* midiNotes, int numMidiNotes);
+
+    static constexpr int kCtl = kNumVoices + 1; // 0 = lead, 1..6 = harmonies
 
     double sr = 48000;
     int maxBlock = 512;
-    int latency = 0;      // stretcher latency (input + output)
-    int inLat = 0;
-    int64_t time = 0;     // absolute input sample index
+    int latency = 0;      // analysis look-ahead + grain reach
 
     PitchDetector detector;
-    std::unique_ptr<VoiceShifter> lead;
-    std::array<std::unique_ptr<VoiceShifter>, kNumVoices> voices;
+    InputRing ring;
+    MarkTracker marks;
+    GrainVoice leadVoice;
+    std::array<GrainVoice, kNumVoices> voices;
+    std::vector<std::array<GrainControl, kCtl>> ctl; // per mark, ring indexed like the marks
 
     // scratch buffers
-    std::vector<float> monoIn, dryL, dryR, leadOut, voiceOut, busL, busR, tmp;
+    std::vector<float> monoIn, dryL, dryR, leadOut, voiceOut, busL, busR;
 
     // delay lines
     DelayLine dryDelayL, dryDelayR, monoDelay;
     std::array<DelayLine, kNumVoices> voiceDelay;
 
-    // state
+    // per-mark control state
     NoteQuantizer leadQuant, harmQuant, chromQuant;
-    float leadCorrSmooth = 0;
+    int lastLeadNote = -1000;
+    float leadSvf1 = 0, leadSvf2 = 0;  // 2.5 Hz low-pass of the sung pitch (vibrato extraction)
+    float leadCorr = 0;                // retune-smoothed correction
+    float noteAge = 0, unvoicedTime = 1.0f;
+    bool hasPitch = false;
+    float lastMidi = 0;
     std::array<float, kNumVoices> voiceShiftSmooth{};
     std::array<bool, kNumVoices> voiceShiftInit{};
-    std::array<float, kNumVoices> voiceGain{};      // active/mute ramp
-    std::array<float, kNumVoices> voiceDelaySmooth{};
+    std::array<float, kNumVoices> voiceGainCtl{};
     std::array<bool, kNumVoices> voiceWasOn{};
+    std::array<int, kNumVoices> voiceTail{};           // samples to keep rendering after switch-off
+    std::array<float, kNumVoices> voiceDelaySmooth{};
     std::array<SmoothNoise, kNumVoices> driftPitch, driftTime;
     std::array<SmoothNoise, 2> dblMod;
     std::array<float, 2> dblDelaySmooth{};
-    float gateGain = 1.0f;
-    float leadProcMix = 0.0f;
-    bool hasPitch = false;
-    float lastF0 = 0;
+    float leadProcMix = 0.0f, leadVoicedMix = 0.0f;
+    int64_t outHint = 0;
+
+    // key detection
+    std::atomic<bool> keyListening{ false }, keyResetPending{ false };
+    std::array<std::atomic<float>, 12> keyHist;
 
     // gains (smoothed)
     Smoothed gLead, gDouble, gHarm, gIn, gOut, gMix;
@@ -146,7 +176,7 @@ private:
     Reverb reverb;
     Limiter limiter;
     float lastRevSize = -1, lastRevDamp = -1;
-    float envIn = 0, envOut = 0, grHold = 0;
+    float envIn = 0, envOut = 0;
 };
 
 } // namespace koravox

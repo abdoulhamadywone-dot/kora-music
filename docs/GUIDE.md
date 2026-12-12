@@ -35,9 +35,11 @@ Formats : VST3 (Windows / macOS / Linux), AU (macOS) et application autonome.
 1. Mettez KoraVox en **insert** sur la piste de voix (mono ou stéréo).
 2. Choisissez un preset dans la liste en haut (par exemple *Harmonie > Tierce + Quinte (pop)*).
 3. Réglez **Tonalité** et **Gamme** pour qu'elles correspondent au morceau (exemple : *La (A)* / *Mineur naturel*).
+   Vous ne la connaissez pas ? Cliquez sur **Détecter la tonalité**, lancez la lecture (ou chantez) pendant 10 à
+   20 secondes, puis cliquez sur **Appliquer la tonalité**.
 4. Activez ou désactivez les voix 1 à 6 et réglez leurs **Intervalles** et leurs **Niveaux**.
 
-> Le plugin a une latence d'environ 120 ms. Cubase la compense automatiquement pendant le mixage.
+> Le plugin a une latence d'environ 56 ms. Cubase la compense automatiquement pendant le mixage.
 > Pour enregistrer en direct, désactivez KoraVox ou utilisez le bouton *Contraindre la compensation du délai*.
 
 ---
@@ -51,6 +53,7 @@ Formats : VST3 (Windows / macOS / Linux), AU (macOS) et application autonome.
 | **Gamme** | Majeur, mineur (naturel, harmonique, mélodique), modes (dorien, phrygien, lydien, mixolydien, locrien), pentatoniques, blues, chromatique |
 | **Mode d'harmonie** | *Gamme* : les voix suivent la gamme · *Accord* : les voix prennent les notes d'un accord · *Intervalle fixe* : décalage en demi-tons · *Clavier MIDI* : vous jouez les notes du chœur |
 | **Accord / Type** | Accord utilisé en mode *Accord* (Majeur, Mineur, 7, maj7, m7, sus2, sus4, dim, aug, 6, m6, add9, 9, m9) |
+| **Détecter la tonalité** | 1er clic : KoraVox écoute la voix et affiche la tonalité trouvée avec un indice de confiance (ex. *Si majeur · 82 %*). 2e clic (**Appliquer la tonalité**) : règle Tonalité et Gamme (majeur ou mineur naturel). Comptez 10 à 20 secondes de chant |
 | **Note chantée** | Affiche en direct la note détectée et l'écart en cents |
 
 **Intervalles en mode Gamme** : `+3ce` = tierce au-dessus, `-6te` = sixte en dessous, `+5te` = quinte, `+Octave`...
@@ -59,14 +62,25 @@ Les intervalles suivent la gamme : une tierce peut donc être majeure ou mineure
 **Mode Clavier MIDI** : créez une piste MIDI dont la sortie est routée vers KoraVox, puis jouez un accord :
 la voix 1 prend la note la plus grave, la voix 2 la suivante, etc.
 
-### Voix lead · Autotune & changeur de voix
+### Voix lead · Autotune & voix
+L'autotune suit le principe d'Auto-Tune 8 : la voix est ramenée vers la note juste de la gamme choisie
+(**Tonalité** + **Gamme**) à la vitesse réglée.
+
 | Réglage | Rôle |
 |---|---|
-| **Autotune** | Quantité de correction vers la note juste de la gamme (0 % = voix naturelle) |
-| **Vitesse** | Temps de correction : 0 ms = effet robot (hard tune), 20-40 ms = autotune moderne, 80 ms et plus = correction discrète qui garde le vibrato |
+| **Autotune** | Quantité de correction vers la note juste de la gamme (0 % = voix naturelle, 100 % = correction complète) |
+| **Vitesse** | Temps de correction : 0 ms = effet robot (hard tune), 10-25 ms = autotune moderne (RnB, afro, pop), 40-80 ms = correction naturelle, plus = très discrète |
+| **Naturel** | Ralentit la correction sur les notes tenues uniquement : les notes courtes restent justes, les notes longues gardent leur vie (équivalent du *Humanize*) |
+| **Flex-Tune** | Ne corrige que lorsque la voix approche de la note : les glissés, les attaques et les ornements restent libres. 0 % = correction partout |
+| **Vibrato** | Garde (100 %), réduit (0 % = supprimé) ou amplifie (jusqu'à 200 %) le vibrato naturel |
+| **Note corrigée** | Affiche la note de sortie de l'autotune et son écart en cents |
 | **Hauteur** | Transpose la voix lead (en demi-tons) |
 | **Formant** | Change le timbre (voix plus grave/sombre ou plus aiguë/claire) sans changer la note |
-| **Niveau / Couper** | Niveau de la voix d'origine. *Couper la voix lead* ne garde que le chœur et les doublages, utile sur une piste de chœur séparée |
+| **Niveau / Couper la voix lead** | Niveau de la voix lead. *Couper la voix lead* (en haut du panneau) ne garde que le chœur et les doublages, utile sur une piste de chœur séparée |
+
+**Réglages conseillés** : *Correction naturelle* = Autotune 100 %, Vitesse 45 ms, Naturel 45 %, Flex-Tune 20 % ·
+*Autotune moderne* = Vitesse 15 ms, Vibrato 70 % · *Effet robot* = Vitesse 0 ms, Vibrato 0 %. Ces trois réglages
+existent en presets (catégorie *Autotune*), avec *Flex-Tune (garde les glissés)*.
 
 ### Doublage
 Crée deux copies de la voix, à gauche et à droite, légèrement décalées et désaccordées, comme si le chanteur avait
@@ -98,7 +112,8 @@ enregistré sa voix deux fois. **Serré** = doublage précis, **Désaccord** = �
 
 ## 5. Conseils pour une voix propre, sans artefacts
 1. Donnez au plugin une voix **sèche** (sans reverb ni écho avant KoraVox).
-2. Réglez la **bonne tonalité** : c'est ce qui fait sonner juste les harmonies.
+2. Réglez la **bonne tonalité** (ou utilisez **Détecter la tonalité**) : c'est ce qui fait sonner juste les harmonies
+   et l'autotune. Avec une mauvaise tonalité, l'autotune ramène la voix vers de mauvaises notes.
 3. Gardez les **formants des voix** entre -2 et +2 pour un rendu naturel. Les valeurs extrêmes sont des effets spéciaux.
 4. Montez **Humain** (30-60 %) et ajoutez un petit **Retard** différent sur chaque voix (5-20 ms) pour un chœur vivant.
 5. Placez les harmonies **plus bas** que la voix lead (-6 à -12 dB) et répartissez-les en stéréo avec le **Pan**.

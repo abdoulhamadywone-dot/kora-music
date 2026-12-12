@@ -267,6 +267,8 @@ Content::Content(KoraVoxProcessor& p)
       key(p.apvts, ids::key, U("Tonalité")), scale(p.apvts, ids::scale, "Gamme"), mode(p.apvts, ids::mode, "Mode d'harmonie"),
       chordRoot(p.apvts, ids::chordRoot, "Accord"), chordType(p.apvts, ids::chordType, "Type"),
       correction(p.apvts, ids::correction, "Autotune"), retune(p.apvts, ids::retune, "Vitesse"),
+      tuneHuman(p.apvts, ids::tuneHuman, "Naturel"), flexTune(p.apvts, ids::flexTune, "Flex-Tune"),
+      tuneVib(p.apvts, ids::tuneVib, "Vibrato"),
       leadPitch(p.apvts, ids::leadPitch, "Hauteur", colours::accent2), leadFormant(p.apvts, ids::leadFormant, "Formant", colours::accent2),
       leadLevel(p.apvts, ids::leadLevel, "Niveau", colours::teal), leadMute(p.apvts, ids::leadMute, "Couper la voix lead"),
       dblLevel(p.apvts, ids::dblLevel, "Niveau", colours::teal), dblWidth(p.apvts, ids::dblWidth, "Largeur"),
@@ -286,8 +288,9 @@ Content::Content(KoraVoxProcessor& p)
 
     for (auto* c : std::initializer_list<juce::Component*> {
              &presetBox, &prevBtn, &nextBtn, &saveBtn, &loadBtn, &updateBtn, &inMeter, &outMeter, &grMeter,
-             &key, &scale, &mode, &chordRoot, &chordType, &noteDisplay, &noteCaption,
-             &correction, &retune, &leadPitch, &leadFormant, &leadLevel, &leadMute,
+             &key, &scale, &mode, &chordRoot, &chordType, &noteDisplay, &noteCaption, &keyDetectBtn, &keyStatus,
+             &correction, &retune, &tuneHuman, &flexTune, &tuneVib, &leadPitch, &leadFormant, &leadLevel, &leadMute,
+             &tunedCaption, &tunedDisplay,
              &dblLevel, &dblWidth, &dblTight, &dblDetune,
              &harmLevel, &glide, &snap, &humanize, &sibGate, &midiInfo,
              &inGain, &hpf, &eqLow, &eqMud, &eqPres, &eqAir, &deEss,
@@ -309,6 +312,28 @@ Content::Content(KoraVoxProcessor& p)
     noteDisplay.setFont(juce::FontOptions(30.0f, juce::Font::bold));
     noteDisplay.setColour(juce::Label::textColourId, colours::accent);
     noteDisplay.setJustificationType(juce::Justification::centredLeft);
+    tunedCaption.setText(U("Note corrigée"), juce::dontSendNotification);
+    tunedCaption.setFont(juce::FontOptions(11.5f, juce::Font::bold));
+    tunedCaption.setColour(juce::Label::textColourId, colours::dim);
+    tunedDisplay.setFont(juce::FontOptions(20.0f, juce::Font::bold));
+    tunedDisplay.setColour(juce::Label::textColourId, colours::teal);
+    tunedDisplay.setJustificationType(juce::Justification::centredLeft);
+
+    keyDetectBtn.setTooltip(U("Chantez quelques phrases (10 à 20 secondes), puis cliquez de nouveau "
+                              "pour appliquer la tonalité trouvée."));
+    keyDetectBtn.onClick = [this] { keyDetectClicked(); };
+    keyStatus.setFont(juce::FontOptions(12.5f, juce::Font::bold));
+    keyStatus.setColour(juce::Label::textColourId, colours::dim);
+    keyStatus.setJustificationType(juce::Justification::centredLeft);
+    refreshKeyDetect();
+
+    correction.slider.setTooltip(U("Quantité de correction de justesse (0 % = voix d'origine)."));
+    retune.slider.setTooltip(U("Vitesse de correction : 0 ms = effet robot, 15-25 ms = moderne, 40-80 ms = naturel."));
+    tuneHuman.slider.setTooltip(U("Naturel : ralentit la correction sur les notes tenues, garde les notes courtes justes."));
+    flexTune.slider.setTooltip(U("Flex-Tune : ne corrige que lorsque vous approchez de la note ; "
+                          "les glissés et ornements restent libres."));
+    tuneVib.slider.setTooltip(U("Vibrato : 0 % = supprimé, 100 % = d'origine, 200 % = amplifié."));
+
     midiInfo.setFont(juce::FontOptions(12.0f));
     midiInfo.setColour(juce::Label::textColourId, colours::dim);
     midiInfo.setJustificationType(juce::Justification::topLeft);
@@ -484,6 +509,16 @@ void Content::timerCallback() {
         noteDisplay.setText(U("—"), juce::dontSendNotification);
     }
 
+    const float cm = e.correctedMidi.load();
+    if (cm > 0) {
+        const float dev = (cm - std::round(cm)) * 100.0f;
+        tunedDisplay.setText(noteShort(cm) + "   " + (dev >= 0 ? "+" : "") + juce::String(juce::roundToInt(dev)) + " ct",
+                             juce::dontSendNotification);
+    } else if (tunedDisplay.getText().isEmpty()) {
+        tunedDisplay.setText(U("—"), juce::dontSendNotification);
+    }
+    refreshKeyDetect();
+
     int md = (int) std::lround(proc.apvts.getRawParameterValue(ids::mode)->load());
     for (int i = 0; i < (int) strips.size(); ++i) strips[(size_t) i]->refresh(md, e.voiceTargets[i].load());
     float chordAlpha = md == 1 ? 1.0f : 0.4f;
@@ -496,6 +531,53 @@ void Content::timerCallback() {
     if (midiInfo.getText() != info) midiInfo.setText(info, juce::dontSendNotification);
 
     if (presetBox.getText() != proc.currentPresetName && !presetBox.isPopupActive()) rebuildPresetMenu();
+}
+
+static juce::String keyName(int key, bool minor) {
+    return juce::String(koravox::noteNameFr(key)) + (minor ? " mineur" : " majeur");
+}
+
+void Content::keyDetectClicked() {
+    auto& e = proc.engine;
+    if (!e.isDetectingKey()) {
+        keyResult.clear();
+        e.startKeyDetection();
+    } else {
+        const auto k = e.getKeyEstimate();
+        e.stopKeyDetection();
+        if (k.key < 0) {
+            keyResult = U("Pas assez de chant entendu");
+        } else {
+            if (auto* kp = proc.apvts.getParameter(ids::key)) kp->setValueNotifyingHost(kp->convertTo0to1((float) k.key));
+            if (auto* sp = proc.apvts.getParameter(ids::scale)) sp->setValueNotifyingHost(sp->convertTo0to1(k.minor ? 1.0f : 0.0f));
+            keyResult = U("Appliqué : ") + keyName(k.key, k.minor);
+        }
+    }
+    refreshKeyDetect();
+}
+
+void Content::refreshKeyDetect() {
+    auto& e = proc.engine;
+    juce::String btn, status;
+    juce::Colour col = colours::dim;
+    if (e.isDetectingKey()) {
+        btn = U("Appliquer la tonalité");
+        const auto k = e.getKeyEstimate();
+        if (k.key < 0) {
+            status = U("Écoute… chantez");
+        } else {
+            const int pc = juce::roundToInt(k.confidence * 100.0f);
+            status = keyName(k.key, k.minor) + U(" · ") + juce::String(pc) + " %";
+            col = k.confidence >= 0.35f ? colours::teal : colours::accent;
+        }
+    } else {
+        btn = U("Détecter la tonalité");
+        status = keyResult;
+        if (keyResult.isNotEmpty()) col = keyResult.startsWith("Pas") ? colours::accent2 : colours::teal;
+    }
+    if (keyDetectBtn.getButtonText() != btn) keyDetectBtn.setButtonText(btn);
+    if (keyStatus.getText() != status) keyStatus.setText(status, juce::dontSendNotification);
+    keyStatus.setColour(juce::Label::textColourId, col);
 }
 
 void Content::drawPanel(juce::Graphics& g, juce::Rectangle<int> r, const juce::String& title) const {
@@ -531,7 +613,7 @@ void Content::paint(juce::Graphics& g) {
     }
 
     drawPanel(g, rMusic, U("Tonalité & harmonie"));
-    drawPanel(g, rLead, U("Voix lead · Autotune & changeur de voix"));
+    drawPanel(g, rLead, U("Voix lead · Autotune & voix"));
     drawPanel(g, rDouble, U("Doublage (gauche / droite)"));
     drawPanel(g, rChoir, U("Chœur · 6 voix d'harmonie"));
     drawPanel(g, rEq, U("Égaliseur & de-esseur"));
@@ -552,14 +634,14 @@ void Content::resized() {
     outMeter.setBounds(1190, 6, 34, 54);
     grMeter.setBounds(1230, 6, 40, 54);
 
-    rMusic = { 10, 70, 400, 212 };
-    rLead = { 420, 70, 450, 212 };
-    rDouble = { 880, 70, 390, 212 };
-    rChoir = { 10, 292, 1260, 300 };
-    rEq = { 10, 602, 430, 248 };
-    rComp = { 450, 602, 330, 248 };
-    rSpace = { 790, 602, 340, 248 };
-    rOut = { 1140, 602, 130, 248 };
+    rMusic = { 10, 70, 400, 252 };
+    rLead = { 420, 70, 450, 252 };
+    rDouble = { 880, 70, 390, 252 };
+    rChoir = { 10, 332, 1260, 300 };
+    rEq = { 10, 642, 430, 248 };
+    rComp = { 450, 642, 330, 248 };
+    rSpace = { 790, 642, 340, 248 };
+    rOut = { 1140, 642, 130, 248 };
 
     // music
     {
@@ -569,15 +651,21 @@ void Content::resized() {
         mode.setBounds(x0, y0 + 50, 176, 42);
         chordRoot.setBounds(x0 + 186, y0 + 50, 92, 42);
         chordType.setBounds(x0 + 284, y0 + 50, 88, 42);
-        noteCaption.setBounds(x0, y0 + 102, 372, 16);
-        noteDisplay.setBounds(x0, y0 + 118, 372, 46);
+        keyDetectBtn.setBounds(x0, y0 + 102, 176, 28);
+        keyStatus.setBounds(x0 + 186, y0 + 102, 186, 28);
+        noteCaption.setBounds(x0, y0 + 140, 372, 16);
+        noteDisplay.setBounds(x0, y0 + 156, 372, 40);
     }
     // lead
     {
         int x0 = rLead.getX() + 14, y0 = rLead.getY() + 38;
-        Knob* ks[] = { &correction, &retune, &leadPitch, &leadFormant, &leadLevel };
-        for (int i = 0; i < 5; ++i) ks[i]->setBounds(x0 + i * 85, y0, 80, 110);
-        leadMute.setBounds(x0, y0 + 124, 190, 28);
+        leadMute.setBounds(rLead.getRight() - 178, rLead.getY() + 8, 166, 24);
+        Knob* r1[] = { &correction, &retune, &tuneHuman, &flexTune, &tuneVib };
+        for (int i = 0; i < 5; ++i) r1[i]->setBounds(x0 + i * 85, y0, 80, 100);
+        Knob* r2[] = { &leadPitch, &leadFormant, &leadLevel };
+        for (int i = 0; i < 3; ++i) r2[i]->setBounds(x0 + i * 85, y0 + 106, 80, 100);
+        tunedCaption.setBounds(x0 + 262, y0 + 130, 160, 16);
+        tunedDisplay.setBounds(x0 + 262, y0 + 146, 170, 30);
     }
     // doubler
     {

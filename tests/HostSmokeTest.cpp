@@ -139,6 +139,15 @@ int main(int argc, char** argv) {
             window.setVisible(true);
             juce::MessageManager::getInstance()->runDispatchLoopUntil(1500);
             check(editor->isShowing(), "editor is displayed");
+            // optional screenshot for visual checks: KORAVOX_SNAPSHOT=/path/to/file.png
+            if (auto* snap = std::getenv("KORAVOX_SNAPSHOT")) {
+                auto img = editor->createComponentSnapshot(editor->getLocalBounds(), true, 1.0f);
+                juce::File f(juce::String::fromUTF8(snap));
+                f.deleteFile();
+                juce::FileOutputStream os(f);
+                juce::PNGImageFormat png;
+                check(os.openedOk() && png.writeImageToStream(img, os), "editor snapshot written");
+            }
             window.setVisible(false);
             window.clearContentComponent();
             editor.reset();

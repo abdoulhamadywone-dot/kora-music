@@ -3,6 +3,7 @@
 // latency alignment, NaN safety, CPU time. Also renders demo WAV files.
 #include "../src/dsp/Engine.h"
 #include "../src/dsp/PitchDetector.h"
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <functional>
@@ -144,6 +145,19 @@ static float clickScore(const std::vector<float>& x) {
         worst = std::max(worst, d2 / rms);
     }
     return worst;
+}
+
+// power of the component at frequency f (Goertzel), over x[from, to)
+static double tonePower(const std::vector<float>& x, size_t from, size_t to, double f, double sr) {
+    const double w = 2.0 * M_PI * f / sr, c = 2.0 * std::cos(w);
+    double s1 = 0, s2 = 0;
+    const size_t n = to - from;
+    for (size_t i = 0; i < n; ++i) {
+        const double win = 0.5 - 0.5 * std::cos(2.0 * M_PI * (double) i / (double) n);
+        const double s0 = x[from + i] * win + c * s1 - s2;
+        s2 = s1; s1 = s0;
+    }
+    return s1 * s1 + s2 * s2 - c * s1 * s2;
 }
 
 int main(int argc, char** argv) {
@@ -321,6 +335,92 @@ int main(int argc, char** argv) {
         writeWav(outDir + "/test_autotune_out.wav", r.L, r.R, (int) sr);
     }
 
+    // ---------------------------------------------------------------- natural (non-zero retune) correction
+    {
+        std::vector<std::pair<float, float>> off;
+        int k = 0;
+        for (auto& n : melody) off.push_back({ n.first > 0 ? n.first + ((k++ % 2) ? 0.3f : -0.3f) : 0, n.second });
+        std::vector<float> truthOff;
+        auto x = singer.sing(off, false, &truthOff);
+        EngineParams p; p.correction = 1.0f; p.retuneMs = 40; p.compOn = false; p.limiterOn = false; p.hpfHz = 20;
+        e.reset();
+        auto r = render(e, p, x, 256, sr);
+        auto fr = track(r.L, sr);
+        double errSum = 0, errSumIn = 0; int cnt = 0;
+        for (auto& f : fr) {
+            int64_t src = f.centre - L;
+            if (src < 4800 || src >= (int64_t) truthOff.size() || truthOff[(size_t) src] <= 0 || !f.voiced) continue;
+            // held part of each note only (from 200 ms after the note change)
+            bool held = true;
+            for (int64_t d = -(int64_t) (0.2 * sr); d <= 0; d += 480) {
+                int64_t s2 = src + d;
+                if (s2 < 0 || truthOff[(size_t) s2] <= 0 || std::fabs(truthOff[(size_t) s2] - truthOff[(size_t) src]) > 0.45f) { held = false; break; }
+            }
+            if (!held) continue;
+            float target = std::round(truthOff[(size_t) src]);
+            errSum += std::fabs(f.midi - target);
+            errSumIn += std::fabs(truthOff[(size_t) src] - target);
+            ++cnt;
+        }
+        double before = 100 * errSumIn / std::max(1, cnt), after = 100 * errSum / std::max(1, cnt);
+        std::printf("  retune 40 ms, held notes: input %.1f cents -> corrected %.1f cents\n", before, after);
+        CHECK(after < 12.0, "natural retune speed still brings held notes in tune (%.1f -> %.1f cents)", before, after);
+    }
+
+    // ---------------------------------------------------------------- voice changer purity: no dry leak, no sub-f0 energy
+    std::printf("[lead shift purity]\n");
+    {
+        // steady harmonic tone (no vibrato, no noise) shifted by whole semitones
+        const double f0 = 246.94;
+        std::vector<float> x((size_t) (3.0 * sr));
+        for (size_t i = 0; i < x.size(); ++i) {
+            double v = 0;
+            for (int h = 1; h <= 30; ++h) v += std::sin(2.0 * M_PI * h * f0 * (double) i / sr) / h;
+            x[i] = (float) (0.15 * v);
+        }
+        double worstLeak = -200, worstSub = -200;
+        for (int shift : { 1, -3, 5 }) {
+            EngineParams p; p.leadPitch = (float) shift; p.compOn = false; p.limiterOn = false; p.hpfHz = 20;
+            e.reset();
+            auto r = render(e, p, x, 256, sr);
+            const size_t a = (size_t) (1.0 * sr), b = (size_t) (2.5 * sr);
+            const double fNew = f0 * std::pow(2.0, shift / 12.0);
+            const double pNew = tonePower(r.L, a, b, fNew, sr);
+            const double leak = 10 * std::log10(tonePower(r.L, a, b, f0, sr) / pNew + 1e-30);
+            double sub = 0;
+            for (double f = 40; f < fNew * 0.9; f += 2.0) sub += tonePower(r.L, a, b, f, sr);
+            const double subDb = 10 * std::log10(sub / pNew + 1e-30);
+            std::printf("  shift %+d: original pitch left %.1f dB, energy below new f0 %.1f dB\n", shift, leak, subDb);
+            worstLeak = std::max(worstLeak, leak); worstSub = std::max(worstSub, subDb);
+        }
+        CHECK(worstLeak < -45.0, "no unshifted voice leaks into the shifted lead (%.1f dB)", worstLeak);
+        CHECK(worstSub < -35.0, "no rumble / sub-harmonics below the new pitch (%.1f dB)", worstSub);
+    }
+
+    // ---------------------------------------------------------------- key detection
+    std::printf("[key detection]\n");
+    {
+        uint16_t g = transposeMask(scaleMask(Scale::Major), 7);
+        (void) g;
+        // a tune in G major that keeps coming back to G and D
+        std::vector<std::pair<float, float>> tune = { { 67, 0.6f }, { 71, 0.4f }, { 74, 0.6f }, { 72, 0.3f }, { 71, 0.3f },
+                                                      { 69, 0.5f }, { 67, 0.8f }, { 0, 0.2f }, { 66, 0.4f }, { 67, 0.4f },
+                                                      { 69, 0.4f }, { 71, 0.6f }, { 74, 0.8f }, { 76, 0.3f }, { 74, 0.3f },
+                                                      { 72, 0.3f }, { 71, 0.4f }, { 69, 0.4f }, { 62, 0.5f }, { 67, 1.2f } };
+        auto x = singer.sing(tune, false);
+        e.reset();
+        EngineParams p;
+        e.startKeyDetection();
+        render(e, p, x, 512, sr);
+        auto k = e.getKeyEstimate();
+        e.stopKeyDetection();
+        std::printf("  estimate: key %d %s, confidence %.2f, %.1f s of singing counted\n", k.key, k.minor ? "minor" : "major", k.confidence, k.seconds);
+        const bool ok = (k.key == 7 && !k.minor) || (k.key == 4 && k.minor); // G major or its relative E minor (same notes)
+        CHECK(ok, "detects G major from a sung tune");
+        float h[12] = {};
+        CHECK(Engine::estimateKey(h).key < 0, "no key reported before enough singing is heard");
+    }
+
     // ---------------------------------------------------------------- full preset: clicks, CPU, NaN
     std::printf("[full chain]\n");
     {
@@ -344,6 +444,28 @@ int main(int argc, char** argv) {
         CHECK(finite, "no NaN/Inf");
         CHECK(peak <= 0.95f, "limiter keeps peak <= -0.5 dBFS (peak %.3f)", peak);
         CHECK(cpu < 35.0, "CPU budget (%.1f%% of one core)", cpu);
+        CHECK(e.lateGrains() == 0, "analysis is never late (late grains: %d)", e.lateGrains());
+
+        // per-callback cost at a small host buffer: the slowest callbacks are what make a host crackle
+        const int blk = 128;
+        std::vector<double> times;
+        std::vector<float> inBuf(blk), oL(blk), oR(blk);
+        e.reset();
+        for (size_t pos = 0; pos + blk <= voice.size(); pos += blk) {
+            std::memcpy(inBuf.data(), voice.data() + pos, sizeof(float) * blk);
+            const float* ins[1] = { inBuf.data() };
+            float* outs[2] = { oL.data(), oR.data() };
+            auto t0 = std::chrono::high_resolution_clock::now();
+            e.process(ins, 1, outs, 2, blk, p, nullptr, 0);
+            times.push_back(std::chrono::duration<double>(std::chrono::high_resolution_clock::now() - t0).count());
+        }
+        std::sort(times.begin(), times.end());
+        const double budget = blk / sr;
+        const double p999 = 100.0 * times[(size_t) (0.999 * (double) (times.size() - 1))] / budget;
+        const double worst = 100.0 * times.back() / budget;
+        std::printf("  %d-sample callbacks: 99.9th percentile %.1f%%, worst %.1f%% of the real-time budget\n", blk, p999, worst);
+        // shared CI machines are noisy: there only a real-time failure counts
+        CHECK(p999 < (onCI ? 100.0 : 40.0), "steady callback cost, no CPU spikes (99.9th pct %.1f%% of budget)", p999);
         writeWav(outDir + "/demo_choir_in.wav", voice, voice, (int) sr);
         writeWav(outDir + "/demo_choir_out.wav", r.L, r.R, (int) sr);
     }

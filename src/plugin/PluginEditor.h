@@ -99,6 +99,8 @@ private:
     void drawPanel(juce::Graphics&, juce::Rectangle<int>, const juce::String& title) const;
     void updateClicked();
     void refreshUpdateButton();
+    void keyDetectClicked();
+    void refreshKeyDetect();
 
     KoraVoxProcessor& proc;
 
@@ -116,10 +118,14 @@ private:
     // music
     Choice key, scale, mode, chordRoot, chordType;
     juce::Label noteDisplay, noteCaption;
+    juce::TextButton keyDetectBtn;
+    juce::Label keyStatus;
+    juce::String keyResult;          // last applied / failed result, shown while not listening
 
     // lead
-    Knob correction, retune, leadPitch, leadFormant, leadLevel;
+    Knob correction, retune, tuneHuman, flexTune, tuneVib, leadPitch, leadFormant, leadLevel;
     Toggle leadMute;
+    juce::Label tunedCaption, tunedDisplay;
 
     // doubler
     Knob dblLevel, dblWidth, dblTight, dblDetune;
@@ -149,7 +155,7 @@ public:
     ~KoraVoxEditor() override;
     void resized() override;
     void paint(juce::Graphics& g) override { g.fillAll(kvui::colours::bg); }
-    static constexpr int baseW = 1280, baseH = 860;
+    static constexpr int baseW = 1280, baseH = 900;
 private:
     kvui::LookAndFeel lnf;
     kvui::Content content;

@@ -77,9 +77,13 @@ const std::vector<FactoryPreset>& factoryPresets() {
             { V(1, "on"), 1 }, { V(1, "iv"), -7 }, { V(1, "lvl"), -14 }, { V(1, "pan"), 0.0f } }) },
 
         // ------------------------------------------------------------ Pitch correction
-        { "Autotune", "Correction naturelle", withChain({ { "correction", 0.8f }, { "retune", 90 } }) },
-        { "Autotune", "Autotune moderne (RnB)", withChain({ { "correction", 1.0f }, { "retune", 22 } }) },
-        { "Autotune", "Effet robot (hard tune)", withChain({ { "correction", 1.0f }, { "retune", 0 } }) },
+        { "Autotune", "Correction naturelle", withChain({
+            { "correction", 1.0f }, { "retune", 45 }, { "tuneHuman", 0.45f }, { "flexTune", 0.2f } }) },
+        { "Autotune", "Flex-Tune (garde les glissés)", withChain({
+            { "correction", 1.0f }, { "retune", 25 }, { "tuneHuman", 0.3f }, { "flexTune", 0.65f } }) },
+        { "Autotune", "Autotune moderne (RnB)", withChain({
+            { "correction", 1.0f }, { "retune", 15 }, { "tuneHuman", 0.15f }, { "tuneVib", 0.7f } }) },
+        { "Autotune", "Effet robot (hard tune)", withChain({ { "correction", 1.0f }, { "retune", 0 }, { "tuneVib", 0 } }) },
 
         // ------------------------------------------------------------ Voice changer
         { "Voix", "Voix plus grave", withChain({ { "leadPitch", -4 }, { "leadFormant", -2.5f } }) },
