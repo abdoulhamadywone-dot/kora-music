@@ -1,0 +1,162 @@
+name: Build & installers
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  BUILD_TYPE: Release
+
+jobs:
+  windows:
+    name: Windows (VST3 + installer)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: ver
+        shell: bash
+        run: echo "version=$(sed -nE 's/^project\(KoraVox VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
+
+      - name: Configure
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build
+        run: cmake --build build --config Release --parallel --target KoraVox_VST3 KoraVox_Standalone koravox_tests
+
+      - name: DSP tests
+        run: build\Release\koravox_tests.exe build
+
+      - name: Validate plugin (pluginval)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+          & .\pluginval\pluginval.exe --strictness-level 5 --validate-in-process --timeout-ms 600000 "build\KoraVox_artefacts\Release\VST3\KoraVox Harmonizer.vst3"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Build installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          & $iscc /DAppVersion=${{ steps.ver.outputs.version }} /DBuildDir=..\..\build installer\windows\KoraVox.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Zip VST3 (manual install)
+        shell: pwsh
+        run: Compress-Archive -Path "build\KoraVox_artefacts\Release\VST3\KoraVox Harmonizer.vst3" -DestinationPath "dist\KoraVox-Harmonizer-${{ steps.ver.outputs.version }}-Windows-VST3.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KoraVox-Windows
+          path: dist/*
+
+  macos:
+    name: macOS (VST3 + AU + pkg)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: ver
+        run: echo "version=$(sed -nE 's/^project\(KoraVox VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
+
+      - name: Configure (universal binary)
+        run: cmake -S . -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel --target KoraVox_VST3 KoraVox_AU KoraVox_Standalone koravox_tests
+
+      - name: DSP tests
+        run: build/Release/koravox_tests build
+
+      - name: Validate plugin (pluginval)
+        run: |
+          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -q pluginval.zip
+          codesign --force --deep --sign - "build/KoraVox_artefacts/Release/VST3/KoraVox Harmonizer.vst3"
+          pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate-in-process --timeout-ms 600000 "build/KoraVox_artefacts/Release/VST3/KoraVox Harmonizer.vst3"
+
+      - name: Build pkg
+        run: bash installer/macos/build_pkg.sh "${{ steps.ver.outputs.version }}" build/KoraVox_artefacts/Release dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KoraVox-macOS
+          path: dist/*
+
+  linux:
+    name: Linux (VST3)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libfreetype6-dev libfontconfig1-dev libx11-dev \
+            libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libgl1-mesa-dev xvfb
+
+      - name: Version
+        id: ver
+        run: echo "version=$(sed -nE 's/^project\(KoraVox VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel --target KoraVox_VST3 KoraVox_Standalone koravox_tests
+
+      - name: DSP tests
+        run: build/koravox_tests build
+
+      - name: Validate plugin (pluginval)
+        run: |
+          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
+          unzip -q pluginval.zip
+          xvfb-run -a ./pluginval --strictness-level 5 --validate-in-process --timeout-ms 600000 "build/KoraVox_artefacts/Release/VST3/KoraVox Harmonizer.vst3"
+
+      - name: Package
+        run: |
+          mkdir -p dist
+          cd build/KoraVox_artefacts/Release
+          tar czf "$GITHUB_WORKSPACE/dist/KoraVox-Harmonizer-${{ steps.ver.outputs.version }}-Linux.tar.gz" VST3 Standalone
+
+      - name: Demo renders
+        run: cp build/*.wav dist/ 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KoraVox-Linux
+          path: dist/*
+
+  release:
+    name: GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ windows, macos, linux ]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/KoraVox-Windows/*.exe
+            artifacts/KoraVox-Windows/*.zip
+            artifacts/KoraVox-macOS/*.pkg
+            artifacts/KoraVox-Linux/*.tar.gz
+          body: |
+            ## KoraVox Harmonizer
+            Harmoniseur vocal 6 voix, doublage, autotune, changeur de voix et chaîne de mixage — gratuit.
+
+            **Windows (Cubase, FL Studio, Studio One...)** : téléchargez `KoraVox-Harmonizer-…-Windows-Setup.exe` et lancez-le.
+            **macOS** : téléchargez le `.pkg` (clic droit > Ouvrir si macOS bloque l'ouverture).
+            **Linux** : décompressez le `.tar.gz` dans `~/.vst3`.
