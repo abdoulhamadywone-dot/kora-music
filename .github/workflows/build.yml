@@ -1,0 +1,287 @@
+name: Build & installers
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUILD_TYPE: Release
+
+jobs:
+  windows:
+    # 64-bit and 32-bit plugins (32-bit hosts such as Cubase 5 32 bits can only load a 32-bit plugin)
+    name: Windows ${{ matrix.bits }}-bit (VST3)
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            bits: 64
+            folder: x64
+            machine: '8664'
+            targets: DiagnosticDenoise_VST3 DiagnosticDenoise_Standalone dmd_tests dmd_hosttest dmd_flowtest
+          - arch: Win32
+            bits: 32
+            folder: x86
+            machine: '14C'
+            targets: DiagnosticDenoise_VST3 dmd_tests dmd_hosttest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure
+        run: cmake -S . -B build -A ${{ matrix.arch }} -DDMD_BUILD_HOSTTEST=ON
+
+      - name: Build
+        run: cmake --build build --config Release --parallel --target ${{ matrix.targets }}
+
+      - name: DSP tests
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          build\Release\dmd_tests.exe build
+          if ($LASTEXITCODE -ne 0) { Write-Host "::warning title=DSP tests::some DSP checks failed on Windows ${{ matrix.bits }}-bit"; exit 1 }
+
+      - name: Single-file VST3 (works in every host, Cubase 5 included)
+        shell: pwsh
+        run: |
+          $dll = Get-ChildItem "build\DiagnosticDenoise_artefacts\Release\VST3\Diagnostic Musique Denoise.vst3\Contents" -Recurse -File -Filter "Diagnostic Musique Denoise.vst3" | Select-Object -First 1
+          if (-not $dll) { Write-Host "::error title=Packaging::plugin DLL not found"; exit 1 }
+          New-Item -ItemType Directory -Force "out\plugins\${{ matrix.folder }}" | Out-Null
+          Copy-Item $dll.FullName "out\plugins\${{ matrix.folder }}\DiagnosticDenoise.vst3"
+          # check the CPU architecture written in the DLL header (8664 = x64, 14C = x86)
+          $b = [System.IO.File]::ReadAllBytes("out\plugins\${{ matrix.folder }}\DiagnosticDenoise.vst3")
+          $pe = [BitConverter]::ToInt32($b, 0x3C)
+          $machine = '{0:X}' -f [BitConverter]::ToUInt16($b, $pe + 4)
+          Write-Host "Machine type: $machine (expected ${{ matrix.machine }})"
+          if ($machine -ne '${{ matrix.machine }}') { Write-Host "::error title=Packaging::wrong architecture $machine"; exit 1 }
+          if ('${{ matrix.arch }}' -eq 'x64') {
+            New-Item -ItemType Directory -Force out\standalone | Out-Null
+            Copy-Item "build\DiagnosticDenoise_artefacts\Release\Standalone\Diagnostic Musique Denoise.exe" out\standalone\
+          }
+
+      - name: Load the plugin like a DAW (${{ matrix.bits }}-bit host)
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem -Recurse -File -Filter "dmd_hosttest*.exe" build | Select-Object -First 1).FullName
+          if (-not $exe) { $exe = (Get-ChildItem -Recurse -File -Filter "Diagnostic Denoise Host Test.exe" build | Select-Object -First 1).FullName }
+          Write-Host "Host: $exe"
+          & $exe "out\plugins\${{ matrix.folder }}\DiagnosticDenoise.vst3"
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error title=Host test::${{ matrix.bits }}-bit plugin failed to load/run in a ${{ matrix.bits }}-bit host"; exit 1 }
+          Write-Host "::notice title=Host test::${{ matrix.bits }}-bit VST3 loads and runs in a ${{ matrix.bits }}-bit host"
+
+      - name: Diagnostic from the plug-in window (64-bit only)
+        if: matrix.arch == 'x64'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem -Recurse -File -Filter "dmd_flowtest*.exe" build | Select-Object -First 1).FullName
+          if (-not $exe) { $exe = (Get-ChildItem -Recurse -File -Filter "Diagnostic Denoise Flow Test.exe" build | Select-Object -First 1).FullName }
+          & $exe
+          if ($LASTEXITCODE -ne 0) { Write-Host "::warning title=Flow test::the diagnostic flow test failed on Windows"; exit 1 }
+
+      - name: Validate plugin (pluginval, 64-bit only)
+        if: matrix.arch == 'x64'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+          # pluginval.exe is a GUI-subsystem app: start it and wait explicitly to get its exit code
+          $exe = (Get-ChildItem -Recurse -Filter pluginval.exe pluginval | Select-Object -First 1).FullName
+          $p = Start-Process -FilePath $exe -Wait -PassThru -NoNewWindow -RedirectStandardOutput pluginval.log -RedirectStandardError pluginval.err `
+               -ArgumentList '--strictness-level','5','--validate-in-process','--timeout-ms','600000','"out\plugins\x64\DiagnosticDenoise.vst3"'
+          $code = $p.ExitCode
+          Get-Content pluginval.log | Select-String -Pattern '!!!|FAILED|SUCCESS' | ForEach-Object { Write-Host $_ }
+          Get-Content pluginval.log | Select-String -Pattern '!!!' | Select-Object -First 8 | ForEach-Object { Write-Host "::error title=pluginval::$_" }
+          if ($code -ne 0) {
+            $last = (Get-Content pluginval.log | Select-String -Pattern 'Starting tests in' | Select-Object -Last 1)
+            Write-Host "::error title=pluginval::exit code $code, last test group: $last"
+            exit 1
+          } else { Write-Host "::notice title=pluginval::Windows VST3 passed pluginval (strictness 5)" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-build-${{ matrix.folder }}
+          path: out/
+
+  windows-installer:
+    name: Windows installer (32 + 64-bit)
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Version
+        id: ver
+        shell: bash
+        run: echo "version=$(sed -nE 's/^project\(DiagnosticMusiqueDenoise VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: windows-build-*
+          merge-multiple: true
+          path: out
+
+      - name: Build installer (Inno Setup)
+        shell: pwsh
+        run: |
+          Get-ChildItem -Recurse out | ForEach-Object { Write-Host $_.FullName }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          & $iscc /DAppVersion=${{ steps.ver.outputs.version }} /DPluginsDir=..\..\out\plugins /DStandaloneDir=..\..\out\standalone installer\windows\DiagnosticDenoise.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Zip VST3 (manual install)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "zip\VST3 64 bits", "zip\VST3 32 bits" | Out-Null
+          Copy-Item out\plugins\x64\DiagnosticDenoise.vst3 "zip\VST3 64 bits\"
+          Copy-Item out\plugins\x86\DiagnosticDenoise.vst3 "zip\VST3 32 bits\"
+          Set-Content -Encoding UTF8 zip\LISEZMOI.txt @"
+          Diagnostic Musique Denoise - installation manuelle (sans installeur)
+          VST3 64 bits\DiagnosticDenoise.vst3 -> C:\Program Files\Common Files\VST3
+          VST3 32 bits\DiagnosticDenoise.vst3 -> C:\Program Files (x86)\Common Files\VST3
+          (Cubase 32 bits, par exemple Cubase 5 32 bits, utilise la version 32 bits.)
+          "@
+          Compress-Archive -Path zip\* -DestinationPath "dist\Diagnostic-Musique-Denoise-${{ steps.ver.outputs.version }}-Windows-VST3.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DMD-Windows
+          path: dist/*
+
+  macos:
+    name: macOS (VST3 + AU + pkg)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Version
+        id: ver
+        run: echo "version=$(sed -nE 's/^project\(DiagnosticMusiqueDenoise VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
+
+      - name: Configure (universal binary)
+        run: cmake -S . -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel --target DiagnosticDenoise_VST3 DiagnosticDenoise_AU DiagnosticDenoise_Standalone dmd_tests
+
+      - name: DSP tests
+        continue-on-error: true
+        run: build/Release/dmd_tests build
+
+      - name: Validate plugin (pluginval)
+        run: |
+          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -q pluginval.zip
+          codesign --force --deep --sign - "build/DiagnosticDenoise_artefacts/Release/VST3/Diagnostic Musique Denoise.vst3"
+          pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate-in-process --timeout-ms 600000 "build/DiagnosticDenoise_artefacts/Release/VST3/Diagnostic Musique Denoise.vst3"
+
+      - name: Build pkg
+        run: bash installer/macos/build_pkg.sh "${{ steps.ver.outputs.version }}" build/DiagnosticDenoise_artefacts/Release dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DMD-macOS
+          path: dist/*
+
+  linux:
+    name: Linux (VST3 + all tests)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libfreetype6-dev libfontconfig1-dev libx11-dev \
+            libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libgl1-mesa-dev libcurl4-openssl-dev xvfb
+
+      - name: Version
+        id: ver
+        run: echo "version=$(sed -nE 's/^project\(DiagnosticMusiqueDenoise VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDMD_BUILD_HOSTTEST=ON
+          cmake --build build --parallel --target DiagnosticDenoise_VST3 DiagnosticDenoise_Standalone dmd_tests dmd_hosttest dmd_flowtest
+
+      - name: DSP tests
+        run: build/dmd_tests build
+
+      - name: Load the plugin like a DAW
+        run: |
+          host=$(find build -type f -perm -u+x -name dmd_hosttest | head -1)
+          xvfb-run -a -s "-screen 0 1600x1000x24" "$host" "build/DiagnosticDenoise_artefacts/Release/VST3/Diagnostic Musique Denoise.vst3"
+
+      - name: Diagnostic from the plug-in window
+        run: |
+          flow=$(find build -type f -perm -u+x -name dmd_flowtest | head -1)
+          DMD_SNAPSHOT=build/window.png xvfb-run -a -s "-screen 0 1600x1000x24" "$flow"
+
+      - name: Validate plugin (pluginval)
+        run: |
+          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
+          unzip -q pluginval.zip
+          xvfb-run -a ./pluginval --strictness-level 5 --validate-in-process --timeout-ms 600000 "build/DiagnosticDenoise_artefacts/Release/VST3/Diagnostic Musique Denoise.vst3"
+
+      - name: Package
+        run: |
+          mkdir -p dist
+          cd build/DiagnosticDenoise_artefacts/Release
+          tar czf "$GITHUB_WORKSPACE/dist/Diagnostic-Musique-Denoise-${{ steps.ver.outputs.version }}-Linux.tar.gz" VST3 Standalone
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DMD-Linux
+          path: dist/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-renders
+          path: |
+            build/*.wav
+            build/window.png
+
+  release:
+    name: GitHub release (installers)
+    # Publishes/updates the release "v<VERSION>" (VERSION from CMakeLists.txt) on every push to main
+    # never publish a release without the Windows installer (the in-plugin updater relies on it)
+    if: ${{ !cancelled() && needs.windows-installer.result == 'success' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+    needs: [ windows-installer, macos, linux ]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Version
+        id: ver
+        run: echo "version=$(sed -nE 's/^project\(DiagnosticMusiqueDenoise VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: List artifacts
+        run: ls -R artifacts || true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: Diagnostic Musique Denoise ${{ steps.ver.outputs.version }}
+          make_latest: true
+          overwrite_files: true
+          fail_on_unmatched_files: false
+          files: |
+            artifacts/DMD-Windows/*.exe
+            artifacts/DMD-Windows/*.zip
+            artifacts/DMD-macOS/*.pkg
+            artifacts/DMD-Linux/*.tar.gz
+          body_path: RELEASE_NOTES.md

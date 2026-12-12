@@ -1,0 +1,6 @@
+build/
+dist/
+out/
+*.wav
+.DS_Store
+.vscode/

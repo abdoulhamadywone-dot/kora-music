@@ -1,0 +1,29 @@
+﻿Diagnostic Musique Denoise — nettoyage de voix gratuit, sans artefacts
+
+Cet installeur copie le plugin VST3 en version 64 bits ET 32 bits, au format
+reconnu par toutes les versions de Cubase (de Cubase 5 aux versions récentes) :
+    64 bits : C:\Program Files\Common Files\VST3\DiagnosticDenoise.vst3
+    32 bits : C:\Program Files (x86)\Common Files\VST3\DiagnosticDenoise.vst3
+Cubase utilise automatiquement celle qui correspond à sa version.
+
+Après l'installation, dans Cubase :
+  1. Si Cubase était ouvert pendant l'installation, fermez-le et relancez-le.
+  2. Sur votre piste de voix (piste audio), ouvrez un emplacement d'insert.
+     Diagnostic Musique Denoise se trouve dans la catégorie "Restoration"
+     (fabricant "KoraVox Audio"). Dans les Cubase récents, vous pouvez aussi
+     taper "Denoise" dans le champ de recherche.
+  3. Lancez la lecture, cliquez sur ANALYSER, laissez jouer au moins
+     10 secondes, puis cliquez sur TERMINER L'ANALYSE. Le plugin coche ce qu'il
+     a trouvé : souffle, ronflette, grondement, repisse du casque, voix autour.
+
+Repisse du casque : pour l'enlever vraiment, activez le side-chain du plugin
+(bouton side-chain en haut de la fenêtre du plugin dans Cubase) et envoyez-y la
+piste instrumentale (envoi / send de la piste instrumentale vers
+"Diagnostic Musique Denoise - Side-Chain").
+
+Cubase 5 : le plugin apparaît dans le menu des effets d'insert, catégorie
+"Restoration". S'il n'y est pas, ouvrez Périphériques > Informations sur les
+plug-ins, onglet "Plug-ins VST", et vérifiez qu'il y est coché.
+
+Le plugin fonctionne aussi dans FL Studio, Studio One, Ableton Live, Reaper,
+Bitwig, etc. Il est gratuit et open source.
