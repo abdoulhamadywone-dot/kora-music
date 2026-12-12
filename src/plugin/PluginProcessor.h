@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Engine.h"
+#include "Updater.h"
 #include <array>
 
 namespace ids {
@@ -98,6 +99,8 @@ public:
 
     // MIDI keyboard state (for MIDI harmony mode) — read by the editor
     std::atomic<int> heldNoteCount { 0 };
+    // keeps the shared update checker (and a running download) alive while KoraVox is loaded
+    juce::SharedResourcePointer<Updater> updater;
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();

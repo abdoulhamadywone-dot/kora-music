@@ -95,3 +95,17 @@ enregistré sa voix deux fois. **Serré** = doublage précis, **Désaccord** = �
 4. Montez **Humain** (30-60 %) et ajoutez un petit **Retard** différent sur chaque voix (5-20 ms) pour un chœur vivant.
 5. Placez les harmonies **plus bas** que la voix lead (-6 à -12 dB) et répartissez-les en stéréo avec le **Pan**.
 6. Pour des refrains très larges, combinez **Doublage** et 2 à 4 voix d'harmonie.
+
+---
+
+## 6. Mises à jour
+- À chaque ouverture de la fenêtre du plugin, KoraVox regarde sur GitHub si une nouvelle version existe
+  (il faut être connecté à Internet ; la vérification est faite au plus une fois par heure).
+- Si c'est le cas, une fenêtre présente les nouveautés et le bouton en haut à droite devient **doré**
+  (« Mise à jour vX.Y.Z »).
+- **Télécharger et installer** : le plugin télécharge l'installeur, vérifie qu'il n'est pas corrompu et le lance.
+  **Enregistrez votre projet** avant de continuer : sous Windows, l'installeur propose de fermer Cubase pour
+  remplacer le plugin. Rouvrez ensuite Cubase : vos projets et réglages sont conservés.
+- Le bouton (« À jour vX.Y.Z » quand tout va bien) ouvre un menu : *Vérifier les mises à jour maintenant*,
+  *Vérifier automatiquement à l'ouverture* (pour désactiver la vérification), *Page des versions (GitHub)*.
+- Aucune donnée personnelle n'est envoyée : seule la page publique des versions est consultée.

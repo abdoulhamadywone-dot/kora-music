@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
+#include "Updater.h"
 
 namespace kvui {
 
@@ -96,12 +97,18 @@ private:
     void savePreset();
     void loadPresetFile();
     void drawPanel(juce::Graphics&, juce::Rectangle<int>, const juce::String& title) const;
+    void updateClicked();
+    void refreshUpdateButton();
 
     KoraVoxProcessor& proc;
 
     // header
     juce::ComboBox presetBox;
     juce::TextButton prevBtn { "<" }, nextBtn { ">" }, saveBtn { "Sauver" }, loadBtn { "Ouvrir" };
+    juce::TextButton updateBtn;
+    juce::TooltipWindow tooltips { this, 500 };
+    juce::SharedResourcePointer<Updater> updater; // shared by all KoraVox instances
+    Updater::State lastUpdateState = Updater::State::Idle;
     Meter inMeter, outMeter, grMeter;
     juce::Array<juce::File> userPresets;
     std::unique_ptr<juce::FileChooser> chooser;

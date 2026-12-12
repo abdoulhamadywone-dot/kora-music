@@ -97,6 +97,11 @@ void LookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& b, boo
 
 void LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& b, const juce::Colour&, bool hi, bool down) {
     auto r = b.getLocalBounds().toFloat().reduced(0.5f);
+    if (b.getToggleState()) { // highlighted action (e.g. update available)
+        g.setColour(down ? colours::accent.darker(0.3f) : (hi ? colours::accent.brighter(0.15f) : colours::accent));
+        g.fillRoundedRectangle(r, 5.0f);
+        return;
+    }
     g.setColour(down ? colours::accent.withAlpha(0.4f) : (hi ? colours::panelHi.brighter(0.15f) : colours::panelHi));
     g.fillRoundedRectangle(r, 5.0f);
     g.setColour(hi ? colours::accent : colours::outline);
@@ -280,7 +285,7 @@ Content::Content(KoraVoxProcessor& p)
       output(p.apvts, ids::output, "Sortie", colours::teal), mix(p.apvts, ids::mix, "Mix"), limiter(p.apvts, ids::limiter, "Limiteur") {
 
     for (auto* c : std::initializer_list<juce::Component*> {
-             &presetBox, &prevBtn, &nextBtn, &saveBtn, &loadBtn, &inMeter, &outMeter, &grMeter,
+             &presetBox, &prevBtn, &nextBtn, &saveBtn, &loadBtn, &updateBtn, &inMeter, &outMeter, &grMeter,
              &key, &scale, &mode, &chordRoot, &chordType, &noteDisplay, &noteCaption,
              &correction, &retune, &leadPitch, &leadFormant, &leadLevel, &leadMute,
              &dblLevel, &dblWidth, &dblTight, &dblDetune,
@@ -315,6 +320,11 @@ Content::Content(KoraVoxProcessor& p)
     saveBtn.onClick = [this] { savePreset(); };
     loadBtn.onClick = [this] { loadPresetFile(); };
     rebuildPresetMenu();
+
+    updateBtn.setClickingTogglesState(false);
+    updateBtn.onClick = [this] { updateClicked(); };
+    refreshUpdateButton();
+    if (Updater::autoCheckEnabled()) updater->check(false);
 
     startTimerHz(30);
 }
@@ -382,7 +392,84 @@ void Content::loadPresetFile() {
         });
 }
 
+void Content::refreshUpdateButton() {
+    auto i = updater->getInfo();
+    juce::String text, tip;
+    bool highlight = false;
+    switch (i.state) {
+        case Updater::State::Checking:   text = U("Vérification..."); break;
+        case Updater::State::Available:  text = U("Mise à jour v") + i.latestVersion; highlight = true;
+                                         tip = U("Une nouvelle version de KoraVox est disponible. Cliquez pour l'installer."); break;
+        case Updater::State::Downloading: text = U("Téléchargement ") + juce::String(juce::roundToInt(i.progress * 100)) + " %"; highlight = true; break;
+        case Updater::State::Downloaded: text = U("Installer v") + i.latestVersion; highlight = true;
+                                         tip = U("Relancer l'installeur téléchargé"); break;
+        case Updater::State::UpToDate:   text = U("À jour  v") + Updater::currentVersion(); tip = U("KoraVox est à jour. Cliquez pour les options de mise à jour."); break;
+        case Updater::State::Failed:     text = "v" + Updater::currentVersion(); tip = U("Vérification impossible : ") + i.error; break;
+        case Updater::State::Idle: default: text = "v" + Updater::currentVersion(); tip = U("Options de mise à jour"); break;
+    }
+    if (updateBtn.getButtonText() != text) updateBtn.setButtonText(text);
+    if (updateBtn.getToggleState() != highlight) updateBtn.setToggleState(highlight, juce::dontSendNotification);
+    updateBtn.setTooltip(tip);
+
+    if (i.state == lastUpdateState) return;
+    const auto previous = lastUpdateState;
+    lastUpdateState = i.state;
+
+    if (i.state == Updater::State::Available && isShowing() && updater->claimNotification()) {
+        // a new version was found when the plugin was opened: tell the user once per session
+        updateClicked();
+    } else if (i.state == Updater::State::Downloaded && previous == Updater::State::Downloading) {
+        juce::AlertWindow::showAsync(juce::MessageBoxOptions()
+            .withIconType(juce::MessageBoxIconType::NoIcon)
+            .withTitle(U("Installation de KoraVox v") + i.latestVersion)
+            .withMessage(U("L'installeur de la nouvelle version vient de s'ouvrir.\n\n"
+                           "Enregistrez votre projet Cubase avant de continuer : l'installeur vous proposera de fermer Cubase "
+                           "pour remplacer le plugin. Rouvrez ensuite Cubase et votre projet : tous vos réglages sont conservés."))
+            .withButton("OK"), nullptr);
+    } else if (i.state == Updater::State::Failed && previous == Updater::State::Downloading) {
+        juce::AlertWindow::showAsync(juce::MessageBoxOptions().withIconType(juce::MessageBoxIconType::WarningIcon)
+            .withTitle(U("Mise à jour")).withMessage(i.error + U("\n\nVous pouvez télécharger l'installeur sur la page GitHub de KoraVox."))
+            .withButton("OK"), nullptr);
+    }
+}
+
+void Content::updateClicked() {
+    auto i = updater->getInfo();
+    if (i.state == Updater::State::Downloading || i.state == Updater::State::Checking) return;
+    // The dialog and menu can outlive this window (the user may close the plugin while they are
+    // open), so callbacks only touch the shared updater, never `this`.
+    juce::SharedResourcePointer<Updater> up;
+    if (i.state == Updater::State::Available || i.state == Updater::State::Downloaded) {
+        juce::String notes = i.notes.isNotEmpty() ? i.notes.substring(0, 1200) : juce::String();
+        juce::AlertWindow::showAsync(juce::MessageBoxOptions()
+            .withIconType(juce::MessageBoxIconType::NoIcon)
+            .withTitle(U("KoraVox v") + i.latestVersion + U(" est disponible"))
+            .withMessage(U("Version installée : v") + Updater::currentVersion() + U("\nNouvelle version : v") + i.latestVersion
+                         + (notes.isNotEmpty() ? "\n\n" + notes : juce::String()))
+            .withButton(U("Télécharger et installer"))
+            .withButton(U("Voir sur GitHub"))
+            .withButton(U("Plus tard")),
+            [up](int result) {
+                if (result == 1) up->downloadAndInstall();
+                else if (result == 2) up->openReleasePage();
+            });
+        return;
+    }
+    juce::PopupMenu m;
+    m.addSectionHeader(U("KoraVox v") + Updater::currentVersion());
+    m.addItem(1, U("Vérifier les mises à jour maintenant"));
+    m.addItem(2, U("Vérifier automatiquement à l'ouverture"), true, Updater::autoCheckEnabled());
+    m.addItem(3, U("Page des versions (GitHub)"));
+    if (i.state == Updater::State::Failed) m.addItem(4, i.error, false, false);
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&updateBtn), [up](int r) {
+        if (r == 1) up->check(true);
+        else if (r == 2) Updater::setAutoCheckEnabled(!Updater::autoCheckEnabled());
+        else if (r == 3) up->openReleasePage();
+    });
+}
+
 void Content::timerCallback() {
+    refreshUpdateButton();
     auto& e = proc.engine;
     inMeter.setLevel(e.meterIn.load());
     outMeter.setLevel(e.meterOut.load());
@@ -455,11 +542,12 @@ void Content::paint(juce::Graphics& g) {
 
 void Content::resized() {
     // header
-    prevBtn.setBounds(480, 16, 30, 30);
-    presetBox.setBounds(514, 16, 320, 30);
-    nextBtn.setBounds(838, 16, 30, 30);
-    saveBtn.setBounds(880, 16, 76, 30);
-    loadBtn.setBounds(962, 16, 76, 30);
+    prevBtn.setBounds(468, 16, 30, 30);
+    presetBox.setBounds(502, 16, 296, 30);
+    nextBtn.setBounds(802, 16, 30, 30);
+    saveBtn.setBounds(842, 16, 70, 30);
+    loadBtn.setBounds(916, 16, 70, 30);
+    updateBtn.setBounds(996, 16, 146, 30);
     inMeter.setBounds(1150, 6, 34, 54);
     outMeter.setBounds(1190, 6, 34, 54);
     grMeter.setBounds(1230, 6, 40, 54);

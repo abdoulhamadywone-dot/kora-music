@@ -120,7 +120,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build libasound2-dev libfreetype6-dev libfontconfig1-dev libx11-dev \
-            libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libgl1-mesa-dev xvfb
+            libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libgl1-mesa-dev libcurl4-openssl-dev xvfb
 
       - name: Version
         id: ver
@@ -183,11 +183,4 @@ jobs:
             artifacts/KoraVox-Windows/*.zip
             artifacts/KoraVox-macOS/*.pkg
             artifacts/KoraVox-Linux/*.tar.gz
-          body: |
-            ## KoraVox Harmonizer
-            Harmoniseur vocal 6 voix, doublage, autotune, changeur de voix et chaîne de mixage — gratuit.
-
-            **Windows (Cubase, FL Studio, Studio One...)** : téléchargez `KoraVox-Harmonizer-…-Windows-Setup.exe` et lancez-le.
-            Le plugin est installé dans `C:\Program Files\Common Files\VST3`. Dans Cubase : Studio > Gestionnaire de plug-ins.
-            **macOS** : téléchargez le `.pkg` (clic droit > Ouvrir si macOS bloque l'ouverture).
-            **Linux** : décompressez le `.tar.gz` dans `~/.vst3`.
+          body_path: RELEASE_NOTES.md

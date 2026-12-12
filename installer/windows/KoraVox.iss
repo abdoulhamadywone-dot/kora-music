@@ -27,6 +27,10 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 WizardStyle=modern
+; Updates: Cubase keeps the plugin file open, so let Windows' Restart Manager offer to close it
+CloseApplications=yes
+CloseApplicationsFilter=*.exe,*.dll,*.vst3
+RestartApplications=no
 LicenseFile=..\..\LICENSE
 InfoBeforeFile=..\..\installer\windows\readme-install.txt
 UninstallDisplayName=KoraVox Harmonizer (VST3)
@@ -47,7 +51,7 @@ Name: "standalone"; Description: "Application autonome KoraVox (sans DAW)"; Type
 
 [Files]
 ; VST3 bundle -> C:\Program Files\Common Files\VST3  (the standard folder scanned by Cubase)
-Source: "{#Artefacts}\VST3\{#PluginBundle}\*"; DestDir: "{commoncf64}\VST3\{#PluginBundle}"; Components: vst3; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Artefacts}\VST3\{#PluginBundle}\*"; DestDir: "{commoncf64}\VST3\{#PluginBundle}"; Components: vst3; Flags: ignoreversion recursesubdirs createallsubdirs restartreplace
 Source: "{#Artefacts}\Standalone\KoraVox Harmonizer.exe"; DestDir: "{app}"; Components: standalone; Flags: ignoreversion
 Source: "..\..\docs\GUIDE.md"; DestDir: "{app}"; DestName: "Guide KoraVox.txt"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "Licence.txt"; Flags: ignoreversion

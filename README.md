@@ -44,6 +44,14 @@ Téléchargez l'installeur dans l'onglet **Releases** (ou dans les *Artifacts* d
 Ensuite, dans Cubase : **Studio > Gestionnaire de plug-ins**, puis *KoraVox Audio > KoraVox Harmonizer*.
 Mode d'emploi complet : [docs/GUIDE.md](docs/GUIDE.md).
 
+## Mises à jour
+À partir de la version 1.1.0, KoraVox vérifie lui-même s'il existe une nouvelle version quand vous ouvrez la fenêtre
+du plugin (connexion Internet nécessaire, au plus une fois par heure). Si une mise à jour existe, une fenêtre la
+présente et le bouton en haut à droite devient doré : **Télécharger et installer** récupère l'installeur, vérifie
+son intégrité (SHA-256 publié par GitHub) puis le lance. Le bouton donne aussi accès à *Vérifier maintenant* et
+permet de désactiver la vérification automatique. Seule la page publique des versions GitHub est consultée :
+aucune donnée personnelle n'est envoyée.
+
 ## Compiler soi-même
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -52,8 +60,9 @@ cmake --build build --config Release --target KoraVox_VST3 KoraVox_Standalone ko
 JUCE est téléchargé automatiquement (CMake FetchContent). Sous Windows, l'installeur se construit avec
 [Inno Setup](https://jrsoftware.org/isinfo.php) : `iscc installer\windows\KoraVox.iss`.
 
-Pour publier une version : changez `VERSION` dans `CMakeLists.txt`, puis poussez un tag `vX.Y.Z`. GitHub Actions
-compile les trois systèmes et crée la *Release* avec les installeurs.
+Pour publier une version : changez `VERSION` dans `CMakeLists.txt`, décrivez les nouveautés dans
+[RELEASE_NOTES.md](RELEASE_NOTES.md) et poussez sur `main`. GitHub Actions compile les trois systèmes, crée la
+*Release* `vX.Y.Z` avec les installeurs, et les plugins déjà installés proposent alors la mise à jour.
 
 ## Licence
 KoraVox est distribué sous licence **GNU AGPLv3** (voir [LICENSE](LICENSE)), comme le framework [JUCE](https://juce.com) 8 qu'il utilise.

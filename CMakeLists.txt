@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(KoraVox VERSION 1.0.0 LANGUAGES C CXX)
+project(KoraVox VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -58,6 +58,14 @@ if (KORAVOX_BUILD_PLUGIN)
         list(APPEND KORAVOX_FORMATS AU)
     endif()
 
+    # Version the plugin reports to the updater. Override only to test the update flow locally,
+    # e.g. -DKORAVOX_TEST_VERSION=0.9.0 makes the build believe a newer release exists.
+    if(DEFINED KORAVOX_TEST_VERSION)
+        set(KORAVOX_REPORTED_VERSION "${KORAVOX_TEST_VERSION}")
+    else()
+        set(KORAVOX_REPORTED_VERSION "${PROJECT_VERSION}")
+    endif()
+
     juce_add_plugin(KoraVox
         PRODUCT_NAME "KoraVox Harmonizer"
         COMPANY_NAME "KoraVox Audio"
@@ -69,6 +77,7 @@ if (KORAVOX_BUILD_PLUGIN)
         IS_SYNTH FALSE
         NEEDS_MIDI_INPUT TRUE
         NEEDS_MIDI_OUTPUT FALSE
+        NEEDS_CURL TRUE
         IS_MIDI_EFFECT FALSE
         EDITOR_WANTS_KEYBOARD_FOCUS FALSE
         COPY_PLUGIN_AFTER_BUILD FALSE
@@ -79,14 +88,15 @@ if (KORAVOX_BUILD_PLUGIN)
     target_sources(KoraVox PRIVATE
         src/plugin/PluginProcessor.cpp
         src/plugin/PluginEditor.cpp
-        src/plugin/Presets.cpp)
+        src/plugin/Presets.cpp
+        src/plugin/Updater.cpp)
 
     target_compile_definitions(KoraVox PUBLIC
         JUCE_WEB_BROWSER=0
-        JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0
         JUCE_DISPLAY_SPLASH_SCREEN=0
-        KORAVOX_VERSION="${PROJECT_VERSION}")
+        KORAVOX_VERSION="${KORAVOX_REPORTED_VERSION}"
+        KORAVOX_UPDATE_REPO="abdoulhamadywone-dot/kora-music")
 
     if (MSVC)
         target_compile_options(KoraVox PRIVATE /utf-8)
@@ -98,6 +108,7 @@ if (KORAVOX_BUILD_PLUGIN)
         PRIVATE
             koravox_dsp
             juce::juce_audio_utils
+            juce::juce_cryptography
         PUBLIC
             juce::juce_recommended_config_flags
             juce::juce_recommended_lto_flags
