@@ -1,5 +1,6 @@
 // KoraVox — vocal harmonizer / doubler / pitch-correction engine
 #include "Engine.h"
+#include <cmath>
 
 #if defined(_MSC_VER)
 #pragma warning(push, 0)
@@ -45,12 +46,24 @@ public:
     void set(float shiftSemis, float formantSemis, float f0Hz) {
         stretch.setTransposeSemitones(shiftSemis);
         stretch.setFormantSemitones(formantSemis, true); // keep the vocal formants in place
-        if (f0Hz > 40.0f) stretch.setFormantBase(f0Hz / sr);
+        // Always give the formant analysis a valid fundamental: the library's own estimate
+        // returns 0 on silence, which leads to a division by zero inside the formant envelope.
+        float base = (f0Hz > 40.0f && f0Hz < 2000.0f) ? f0Hz : 200.0f;
+        stretch.setFormantBase(base / sr);
     }
-    void process(const float* in, float* out, int n) {
+    // Returns false (and outputs silence) if the shifter produced non-finite samples;
+    // the shifter is then reset so a numerical problem can never turn into noise.
+    bool process(const float* in, float* out, int n) {
         const float* ins[1] = { in };
         float* outs[1] = { out };
         stretch.process(ins, n, outs, n);
+        bool ok = true;
+        for (int i = 0; i < n; ++i) if (!std::isfinite(out[i]) || std::fabs(out[i]) > 64.0f) { ok = false; break; }
+        if (!ok) {
+            std::fill(out, out + n, 0.0f);
+            stretch.reset();
+        }
+        return ok;
     }
 private:
     float sr = 48000;

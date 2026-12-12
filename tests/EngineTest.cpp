@@ -363,6 +363,26 @@ int main(int argc, char** argv) {
         CHECK(sOut < std::max(12.0f, sIn * 2.0f), "no clicks / discontinuities in shifted voice (score %.1f, input %.1f)", sOut, sIn);
     }
 
+    // ---------------------------------------------------------------- numerical safety: big fixed shifts starting in silence
+    std::printf("[numerical safety]\n");
+    {
+        bool allFinite = true;
+        for (int shift : { -24, -19, -12, -7, -1, 1, 5, 12, 24 }) {
+            EngineParams p; p.mode = HarmonyMode::Fixed;
+            for (int v = 0; v < kNumVoices; ++v) { p.voices[(size_t) v].on = true; p.voices[(size_t) v].interval = shift; p.voices[(size_t) v].formant = (float) (v - 3); }
+            p.correction = 1; p.leadPitch = (float) shift / 2; p.leadFormant = -3;
+            std::vector<float> x(48000, 0.0f);                    // 1 s of digital silence first
+            auto sung = singer.sing({ { 57, 1.0f } }, false);
+            x.insert(x.end(), sung.begin(), sung.end());
+            x.insert(x.end(), 24000, 0.0f);                       // and silence again
+            e.reset();
+            auto r = render(e, p, x, 256, sr);
+            for (size_t i = 0; i < r.L.size(); ++i)
+                if (!std::isfinite(r.L[i]) || !std::isfinite(r.R[i])) { allFinite = false; break; }
+        }
+        CHECK(allFinite, "no NaN/Inf for any shift, starting from digital silence");
+    }
+
     // ---------------------------------------------------------------- block-size independence
     std::printf("[block size]\n");
     {

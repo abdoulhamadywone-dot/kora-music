@@ -27,7 +27,8 @@ target_include_directories(koravox_dsp PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/signalsmith-stretch/include
     ${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/signalsmith-linear/include)
 if (MSVC)
-    target_compile_options(koravox_dsp PRIVATE /O2 /fp:fast)
+    # strict IEEE maths: the spectral code relies on inf/NaN-safe comparisons
+    target_compile_options(koravox_dsp PRIVATE /O2 /fp:precise)
 else()
     target_compile_options(koravox_dsp PRIVATE -O3)
 endif()
