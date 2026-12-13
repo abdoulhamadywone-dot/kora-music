@@ -1,6 +1,7 @@
 // Diagnostic Musique Denoise — the "diagnostic": listens to the recording while it plays and
 // says what is in it besides the lead vocal.
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 

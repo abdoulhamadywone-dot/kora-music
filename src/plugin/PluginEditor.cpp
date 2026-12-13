@@ -383,12 +383,14 @@ Content::Content(DenoiseProcessor& p)
     forgetBtn.setButtonText(U("Oublier le diagnostic"));
     forgetBtn.setTooltip(U("Efface le profil de bruit appris, la fréquence de ronflette et le seuil mesurés."));
     forgetBtn.onClick = [this] {
+        // (the SafePointer is made outside the inner lambda: MSVC misreads `this` in a nested init-capture)
+        juce::Component::SafePointer<Content> safe(this);
         juce::AlertWindow::showAsync(juce::MessageBoxOptions()
             .withIconType(juce::MessageBoxIconType::QuestionIcon)
             .withTitle(U("Oublier le diagnostic"))
             .withMessage(U("Le profil de bruit, la ronflette et le seuil appris seront effacés. Les cases restent comme elles sont."))
             .withButton(U("Oublier")).withButton("Annuler"),
-            [safe = juce::Component::SafePointer<Content>(this)](int r) {
+            [safe](int r) {
                 if (r == 1 && safe != nullptr) safe->proc.resetLearned();
             });
     };

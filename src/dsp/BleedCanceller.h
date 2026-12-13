@@ -16,6 +16,7 @@
 // noise and add some of it back), plus a slight leak there so nothing learnt by chance stays.
 #pragma once
 #include "Fft.h"
+#include <cstddef>
 #include <vector>
 
 namespace dmd {

@@ -12,6 +12,7 @@
 // up in proportion (the hum is masked by the voice at that very frequency anyway) and closes
 // again as soon as the voice leaves. In the silences, the notches are fully in.
 #pragma once
+#include <cstddef>
 #include <algorithm>
 #include <cmath>
 

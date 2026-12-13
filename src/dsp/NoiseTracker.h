@@ -10,6 +10,7 @@
 //    estimate up and make the reduction eat into the voice;
 //  - an analysed noise profile (optional) caps the estimate.
 #pragma once
+#include <cstddef>
 #include <vector>
 
 namespace dmd {

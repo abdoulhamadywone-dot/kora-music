@@ -1,5 +1,6 @@
 // Diagnostic Musique Denoise — FFT (radix-2, real input). No external dependency.
 #pragma once
+#include <cstddef>
 #include <complex>
 #include <vector>
 
