@@ -9,6 +9,7 @@
 // Usage: dmd_flowtest     (needs a display; xvfb-run on Linux CI)
 #include "../src/plugin/PluginProcessor.h"
 #include "../src/plugin/PluginEditor.h"
+#include "../src/plugin/Updater.h"
 #include "HostSession.h"
 #include <cstdio>
 #include <cstdlib>
@@ -126,6 +127,39 @@ int main() {
     installTolerantXErrorHandler();
 #endif
     constexpr double sr = 48000.0;
+
+    // The releases live in the KoraVox repository: the updater must only ever pick this plug-in's
+    // own releases (tag "denoise-v..."), never a KoraVox one, even when KoraVox is newer.
+    std::printf("[updater: release choice]\n");
+    {
+        auto rel = [](const char* tag, bool draft, const char* asset) {
+            auto* o = new juce::DynamicObject();
+            o->setProperty("tag_name", tag);
+            o->setProperty("draft", draft);
+            o->setProperty("prerelease", false);
+            juce::Array<juce::var> assets;
+            auto* a = new juce::DynamicObject();
+            a->setProperty("name", asset);
+            assets.add(juce::var(a));
+            o->setProperty("assets", assets);
+            return juce::var(o);
+        };
+        juce::Array<juce::var> list;
+        list.add(rel("v1.4.0", false, "KoraVox-Harmonizer-1.4.0-Windows-Setup.exe"));
+        list.add(rel("denoise-v1.2.0", true, "Diagnostic-Musique-Denoise-1.2.0-Windows-Setup.exe"));
+        list.add(rel("v1.3.0", false, "KoraVox-Harmonizer-1.3.0-Windows-Setup.exe"));
+        list.add(rel("denoise-v1.0.0", false, "Diagnostic-Musique-Denoise-1.0.0-Windows-Setup.exe"));
+        list.add(rel("denoise-v1.1.0", false, "Diagnostic-Musique-Denoise-1.1.0-Windows-Setup.exe"));
+        const juce::var chosen = Updater::pickRelease(juce::var(list));
+        check(chosen.getProperty("tag_name", "").toString() == "denoise-v1.1.0",
+              "newest published Denoise release chosen, KoraVox and drafts ignored (" + chosen.getProperty("tag_name", "none").toString() + ")");
+        juce::Array<juce::var> koraOnly;
+        koraOnly.add(rel("v1.3.0", false, "KoraVox-Harmonizer-1.3.0-Windows-Setup.exe"));
+        check(Updater::pickRelease(juce::var(koraOnly)).isVoid(), "only KoraVox releases: nothing is offered");
+        check(Updater::pickRelease(juce::var(juce::Array<juce::var>())).isVoid(), "no release yet: nothing is offered");
+        check(! Updater::isNewer("1.0.0", "1.0.0") && Updater::isNewer("1.0.1", "1.0.0"), "version comparison");
+    }
+
     std::printf("[plug-in flow test]\n");
     juce::MemoryBlock savedState;
     {

@@ -1,10 +1,12 @@
-name: Build & installers
+# Diagnostic Musique Denoise lives on the "diagnostic-musique-denoise" branch of the KoraVox
+# repository. Its releases are tagged "denoise-v<VERSION>" and are never marked "latest", so
+# the KoraVox updater (which reads the latest release) and this plug-in's updater (which only
+# reads "denoise-v" releases) never mix.
+name: Diagnostic Musique Denoise - build & installers
 
 on:
   push:
-    branches: [ main ]
-    tags: [ 'v*' ]
-  pull_request:
+    branches: [ diagnostic-musique-denoise ]
   workflow_dispatch:
 
 permissions:
@@ -256,9 +258,9 @@ jobs:
 
   release:
     name: GitHub release (installers)
-    # Publishes/updates the release "v<VERSION>" (VERSION from CMakeLists.txt) on every push to main
-    # never publish a release without the Windows installer (the in-plugin updater relies on it)
-    if: ${{ !cancelled() && needs.windows-installer.result == 'success' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+    # Publishes/updates the release "denoise-v<VERSION>" (VERSION from CMakeLists.txt) on every push
+    # to the branch; never without the Windows installer (the in-plugin updater relies on it)
+    if: ${{ !cancelled() && needs.windows-installer.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/diagnostic-musique-denoise' }}
     needs: [ windows-installer, macos, linux ]
     runs-on: ubuntu-latest
     steps:
@@ -273,10 +275,11 @@ jobs:
         run: ls -R artifacts || true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.ver.outputs.version }}
+          tag_name: denoise-v${{ steps.ver.outputs.version }}
           target_commitish: ${{ github.sha }}
           name: Diagnostic Musique Denoise ${{ steps.ver.outputs.version }}
-          make_latest: true
+          # never "latest": that one is KoraVox's, read by the KoraVox updater
+          make_latest: 'false'
           overwrite_files: true
           fail_on_unmatched_files: false
           files: |

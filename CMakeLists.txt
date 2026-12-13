@@ -99,7 +99,8 @@ if (DMD_BUILD_PLUGIN)
         JUCE_VST3_CAN_REPLACE_VST2=0
         JUCE_DISPLAY_SPLASH_SCREEN=0
         DMD_VERSION="${DMD_REPORTED_VERSION}"
-        DMD_UPDATE_REPO="abdoulhamadywone-dot/diagnostic-musique-denoise")
+        DMD_UPDATE_REPO="abdoulhamadywone-dot/kora-music"
+        DMD_UPDATE_TAG_PREFIX="denoise-v")
 
     if (DMD_BUILD_HOSTTEST)
         juce_add_console_app(dmd_hosttest PRODUCT_NAME "Diagnostic Denoise Host Test")
@@ -119,7 +120,8 @@ if (DMD_BUILD_PLUGIN)
         target_compile_definitions(dmd_flowtest PRIVATE
             JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1
             DMD_VERSION="${DMD_REPORTED_VERSION}"
-            DMD_UPDATE_REPO="abdoulhamadywone-dot/diagnostic-musique-denoise"
+            DMD_UPDATE_REPO="abdoulhamadywone-dot/kora-music"
+            DMD_UPDATE_TAG_PREFIX="denoise-v"
             DMD_UPDATE_NO_AUTOCHECK=1)
         if (MSVC)
             target_compile_options(dmd_flowtest PRIVATE /utf-8)

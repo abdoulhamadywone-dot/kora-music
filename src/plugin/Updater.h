@@ -36,6 +36,10 @@ public:
 
     static juce::String currentVersion();
     static bool isNewer(const juce::String& candidate, const juce::String& current);
+    // tag prefix of this plug-in's releases ("denoise-v"), and the newest of them in a GitHub
+    // release list (void if there is none: the repository also holds KoraVox releases)
+    static juce::String tagPrefix();
+    static juce::var pickRelease(const juce::var& releaseList);
 
     // persistent settings
     static bool autoCheckEnabled();

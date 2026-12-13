@@ -16,4 +16,5 @@ Première version du plugin de nettoyage de voix, dans le même style que KoraVo
   mises à jour automatiques depuis le plugin.
 
 Installation : téléchargez `Diagnostic-Musique-Denoise-1.0.0-Windows-Setup.exe` (Windows) ou
-`Diagnostic-Musique-Denoise-1.0.0-macOS.pkg` (macOS) ci-dessous. Guide complet : `docs/GUIDE.md`.
+`Diagnostic-Musique-Denoise-1.0.0-macOS.pkg` (macOS) ci-dessous. Guide complet :
+https://github.com/abdoulhamadywone-dot/kora-music/blob/diagnostic-musique-denoise/docs/GUIDE.md

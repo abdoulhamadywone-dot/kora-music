@@ -5,6 +5,10 @@
 Plugin **VST3 / AU** pour Cubase (de Cubase 5 aux versions récentes), FL Studio, Studio One, Ableton Live, Reaper,
 Logic...
 
+> Le code de ce plugin est sur la branche `diagnostic-musique-denoise` du dépôt KoraVox, et ses versions sont
+> publiées dans les [Releases du dépôt](https://github.com/abdoulhamadywone-dot/kora-music/releases) sous le nom
+> **Diagnostic Musique Denoise x.y.z** (étiquette `denoise-vx.y.z`).
+
 ![Diagnostic Musique Denoise](docs/screenshot.png)
 
 ## Ce que le plugin détecte et enlève
@@ -35,7 +39,8 @@ Chaque problème a une pastille **DÉTECTÉ** / **SOUPÇONNÉ** / **absent** et 
   [pluginval](https://github.com/Tracktion/pluginval) à chaque compilation.
 
 ## Installation
-Téléchargez l'installeur dans l'onglet **Releases** :
+Téléchargez l'installeur dans les [Releases](https://github.com/abdoulhamadywone-dot/kora-music/releases), version
+**Diagnostic Musique Denoise x.y.z** (les autres versions de cette page sont celles de KoraVox) :
 
 | Système | Fichier | Emplacement du plugin |
 |---|---|---|
@@ -53,7 +58,8 @@ Dans Cubase, le plugin est un effet d'insert : catégorie **Restoration**, fabri
 Le plugin vérifie lui-même s'il existe une nouvelle version quand vous ouvrez sa fenêtre (connexion Internet
 nécessaire, au plus une fois par heure). Si une mise à jour existe, le bouton en haut à droite devient doré :
 **Télécharger et installer** récupère l'installeur, vérifie son intégrité (SHA-256 publié par GitHub) puis le lance.
-Seule la page publique des versions GitHub est consultée : aucune donnée personnelle n'est envoyée.
+Seule la liste publique des versions GitHub est consultée, et seules les versions `denoise-v…` sont prises en
+compte (jamais celles de KoraVox) : aucune donnée personnelle n'est envoyée.
 
 ## Compiler soi-même
 ```bash
@@ -67,7 +73,9 @@ Outil de rendu hors ligne : `dmd_render voix.wav sortie.wav` fait le diagnostic 
 avec des options (`noise=12 hum=50 rumble=70 gate=18 side=instru.wav bleed=12`) on choisit soi-même les traitements.
 
 Pour publier une version : changez `VERSION` dans `CMakeLists.txt`, décrivez les nouveautés dans
-`RELEASE_NOTES.md` et poussez sur `main` : la compilation publie la version `vX.Y.Z` avec les installeurs.
+`RELEASE_NOTES.md` et poussez sur la branche `diagnostic-musique-denoise` : la compilation publie la version
+`denoise-vX.Y.Z` avec les installeurs, sans la marquer comme dernière version du dépôt (celle-ci reste celle de
+KoraVox), et les plugins déjà installés proposent alors la mise à jour.
 
 ## Licence
 Diagnostic Musique Denoise est gratuit et distribué sous licence **GNU AGPLv3** (voir [LICENSE](LICENSE)), comme le

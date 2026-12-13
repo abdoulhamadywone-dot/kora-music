@@ -18,6 +18,9 @@ Formats : VST3 (Windows / macOS / Linux), AU (macOS) et application autonome.
 
 ## 1. Installation
 
+Les installeurs sont dans les [Releases du dépôt KoraVox](https://github.com/abdoulhamadywone-dot/kora-music/releases) :
+prenez la version nommée **Diagnostic Musique Denoise x.y.z**.
+
 ### Windows (10 ou 11)
 1. Fermez Cubase, puis lancez `Diagnostic-Musique-Denoise-x.y.z-Windows-Setup.exe`.
 2. Le plugin est installé en **64 bits** dans `C:\Program Files\Common Files\VST3\` et en **32 bits** dans

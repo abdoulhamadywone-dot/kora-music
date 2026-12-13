@@ -1,19 +1,25 @@
 // Diagnostic Musique Denoise — update checker / downloader (GitHub Releases)
 //
-// Only one request is made: the public "latest release" endpoint of the project's GitHub
-// repository. No personal data is sent. The answer is cached for one hour so opening the
-// plugin window many times does not hit the network every time.
+// Only one request is made: the public list of releases of the GitHub repository. That
+// repository also publishes KoraVox, so only releases tagged "denoise-v<version>" whose
+// installer is named "Diagnostic-Musique-Denoise-..." are considered. No personal data is
+// sent. The answer is cached for one hour so opening the plugin window many times does not
+// hit the network every time.
 #include "Updater.h"
 
 #ifndef DMD_VERSION
 #define DMD_VERSION "0.0.0"
 #endif
 #ifndef DMD_UPDATE_REPO
-#define DMD_UPDATE_REPO "abdoulhamadywone-dot/diagnostic-musique-denoise"
+#define DMD_UPDATE_REPO "abdoulhamadywone-dot/kora-music"
+#endif
+#ifndef DMD_UPDATE_TAG_PREFIX
+#define DMD_UPDATE_TAG_PREFIX "denoise-v"
 #endif
 
-static const char* kApiUrl = "https://api.github.com/repos/" DMD_UPDATE_REPO "/releases/latest";
-static const char* kReleasesPage = "https://github.com/" DMD_UPDATE_REPO "/releases/latest";
+static const char* kApiUrl = "https://api.github.com/repos/" DMD_UPDATE_REPO "/releases?per_page=30";
+static const char* kReleasesPage = "https://github.com/" DMD_UPDATE_REPO "/releases";
+static const char* kAssetPrefix = "Diagnostic-Musique-Denoise-";
 static const juce::int64 kCacheMs = 60 * 60 * 1000; // 1 hour
 
 Updater::Updater() : juce::Thread("Diagnostic Denoise updater") {}
@@ -21,6 +27,23 @@ Updater::Updater() : juce::Thread("Diagnostic Denoise updater") {}
 Updater::~Updater() { stopThread(15000); }
 
 juce::String Updater::currentVersion() { return DMD_VERSION; }
+
+juce::String Updater::tagPrefix() { return DMD_UPDATE_TAG_PREFIX; }
+
+juce::var Updater::pickRelease(const juce::var& list) {
+    juce::var best;
+    juce::String bestVersion;
+    if (auto* arr = list.getArray())
+        for (auto& r : *arr) {
+            if ((bool) r.getProperty("draft", false) || (bool) r.getProperty("prerelease", false)) continue;
+            const juce::String tag = r.getProperty("tag_name", "").toString();
+            if (! tag.startsWithIgnoreCase(tagPrefix())) continue;
+            const juce::String version = tag.substring(tagPrefix().length());
+            if (version.isEmpty() || ! juce::CharacterFunctions::isDigit(version[0])) continue;
+            if (best.isVoid() || isNewer(version, bestVersion)) { best = r; bestVersion = version; }
+        }
+    return best;
+}
 
 bool Updater::isNewer(const juce::String& candidate, const juce::String& current) {
     auto parts = [](juce::String v) {
@@ -140,7 +163,7 @@ void Updater::doCheck(bool force) {
     juce::String json;
 
     if (!force && now - settings->getValue("lastCheckMs", "0").getLargeIntValue() < kCacheMs)
-        json = settings->getValue("lastReleaseJson");
+        json = settings->getValue("lastDenoiseRelease");
 
     if (json.isEmpty()) {
         int status = 0;
@@ -150,22 +173,26 @@ void Updater::doCheck(bool force) {
                         .withStatusCode(&status)
                         .withNumRedirectsToFollow(5);
         std::unique_ptr<juce::InputStream> in(juce::URL(kApiUrl).createInputStream(opts));
-        if (in != nullptr) json = in->readEntireStreamAsString();
-        if (in == nullptr || status != 200 || json.isEmpty()) {
+        juce::String listJson;
+        if (in != nullptr) listJson = in->readEntireStreamAsString();
+        if (in == nullptr || status != 200 || listJson.isEmpty()) {
             const juce::ScopedLock sl(lock);
             info.state = State::Failed;
             info.error = in == nullptr ? juce::String::fromUTF8("Pas de connexion Internet")
                                        : "GitHub: HTTP " + juce::String(status);
             return;
         }
+        // keep only this plug-in's newest release ("{}" when none is published yet)
+        const juce::var chosen = pickRelease(juce::JSON::parse(listJson));
+        json = chosen.isVoid() ? juce::String("{}") : juce::JSON::toString(chosen, true);
         settings->setValue("lastCheckMs", juce::String(now));
-        settings->setValue("lastReleaseJson", json);
+        settings->setValue("lastDenoiseRelease", json);
         settings->saveIfNeeded();
     }
 
     auto v = juce::JSON::parse(json);
     juce::String tag = v.getProperty("tag_name", "").toString();
-    juce::String version = tag.trimCharactersAtStart("vV");
+    juce::String version = tag.startsWithIgnoreCase(tagPrefix()) ? tag.substring(tagPrefix().length()) : juce::String();
     juce::String notes = v.getProperty("body", "").toString();
     juce::String page = v.getProperty("html_url", kReleasesPage).toString();
     juce::String assetUrl, assetName, assetSha;
@@ -173,7 +200,7 @@ void Updater::doCheck(bool force) {
     if (auto* assets = v.getProperty("assets", juce::var()).getArray())
         for (auto& a : *assets) {
             juce::String name = a.getProperty("name", "").toString();
-            if (suffix.isNotEmpty() && name.endsWith(suffix)) {
+            if (suffix.isNotEmpty() && name.startsWith(kAssetPrefix) && name.endsWith(suffix)) {
                 assetName = name;
                 assetUrl = a.getProperty("browser_download_url", "").toString();
                 juce::String digest = a.getProperty("digest", "").toString(); // "sha256:<hex>"
