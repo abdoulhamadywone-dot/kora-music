@@ -1,9 +1,22 @@
-## Nouveautés de la version 1.3.0
-- **Nouveau moteur de transposition, sans artefacts** : la voix est maintenant traitée période par période (PSOLA synchrone à la hauteur). Les harmonies, l'autotune et le changeur de voix gardent le timbre naturel, sans bruit métallique ni grondement grave.
-- **Fini les craquements** : le calcul est 5 fois plus léger et surtout régulier (plus de pics de calcul, qui causaient les craquements dans Cubase). La latence passe de 121 ms à 56 ms.
-- **Autotune inspiré d'Auto-Tune 8** : correction plus juste et plus rapide, et trois nouveaux réglages : **Naturel** (correction douce sur les notes tenues), **Flex-Tune** (laisse libres les glissés et ornements) et **Vibrato** (0 à 200 %). La note corrigée s'affiche en direct.
-- **Détection automatique de la tonalité** : cliquez sur « Détecter la tonalité », chantez ou lancez la lecture 10 à 20 secondes, puis cliquez sur « Appliquer la tonalité ».
-- Presets Autotune refaits (Correction naturelle, Flex-Tune, Autotune moderne, Effet robot).
+## Nouveautés de la version 1.4.0
+- **Nouvelle interface au rendu réaliste** : métal brossé, potentiomètres crantés avec anneau doré, interrupteurs
+  métalliques, vis, et une bande de motifs géométriques sous l'en-tête.
+- **Modules déplaçables** : attrapez un module par son titre et lâchez-le sur un autre pour **échanger leur place**.
+  Le bouton à deux carrés **détache** un module, qui flotte où vous voulez dans la fenêtre (le même bouton le
+  rattache). La croix **masque** un module et la fenêtre **se réduit** aux modules gardés : affichez seulement le
+  chœur, ou seulement l'égaliseur. La barre **Modules** affiche ou masque chaque module d'un clic, **Disposition
+  d'origine** remet tout en place. Les cartes des voix 1 à 6 s'échangent aussi par glisser-déposer. La disposition
+  est enregistrée avec le projet.
+- **Interrupteur « Actif » sur chaque section** (lead, doublage, chœur, lissage, égaliseur, compresseur, espace) :
+  coupez ce que vous n'utilisez pas, les réglages sont gardés. Le passage se fait par fondu, sans clic.
+- **Nouveau module « Lissage de la voix »**, pour une voix plus lisse et plus douce :
+  - **Lissage** adoucit les résonances dures (1 à 8 kHz) uniquement quand elles dépassent ; une voix équilibrée
+    n'est pas modifiée. **Finesse** règle la largeur des corrections.
+  - **Niveleur** rapproche les phrases faibles et fortes, lentement, sans écraser les attaques ni remonter les silences.
+  - **Velours** ajoute une chaleur douce et adoucit l'extrême aigu.
+  - Écran des résonances lissées en direct. Tous les réglages sont à 0 par défaut : rien ne change dans vos projets.
+- 4 nouveaux presets dans la catégorie **Lissage** (Voix lisse, Voix lisse + autotune naturel, Voix soyeuse,
+  Voix chaude et régulière).
 - Vos projets et presets existants s'ouvrent sans changement.
 
 ## Installation

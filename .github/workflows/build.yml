@@ -30,12 +30,12 @@ jobs:
             bits: 64
             folder: x64
             machine: '8664'
-            targets: KoraVox_VST3 KoraVox_Standalone koravox_tests koravox_hosttest
+            targets: KoraVox_VST3 KoraVox_Standalone koravox_tests koravox_hosttest koravox_flowtest
           - arch: Win32
             bits: 32
             folder: x86
             machine: '14C'
-            targets: KoraVox_VST3 koravox_tests koravox_hosttest
+            targets: KoraVox_VST3 koravox_tests koravox_hosttest koravox_flowtest
     steps:
       - uses: actions/checkout@v5
 
@@ -76,6 +76,15 @@ jobs:
           & $exe "out\plugins\${{ matrix.folder }}\KoraVox.vst3"
           if ($LASTEXITCODE -ne 0) { Write-Host "::error title=Host test::${{ matrix.bits }}-bit plugin failed to load/run in a ${{ matrix.bits }}-bit host"; exit 1 }
           Write-Host "::notice title=Host test::${{ matrix.bits }}-bit VST3 loads and runs in a ${{ matrix.bits }}-bit host"
+
+      - name: Use the interface like a musician (move, detach, hide modules)
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem -Recurse -File -Filter "koravox_flowtest*.exe" build | Select-Object -First 1).FullName
+          if (-not $exe) { $exe = (Get-ChildItem -Recurse -File -Filter "KoraVox Flow Test.exe" build | Select-Object -First 1).FullName }
+          Write-Host "Flow test: $exe"
+          & $exe
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error title=Interface test::the module interface did not behave as expected"; exit 1 }
 
       - name: Validate plugin (pluginval, 64-bit only)
         if: matrix.arch == 'x64'
@@ -201,11 +210,16 @@ jobs:
 
       - name: Build
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --parallel --target KoraVox_VST3 KoraVox_Standalone koravox_tests
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DKORAVOX_BUILD_HOSTTEST=ON
+          cmake --build build --parallel --target KoraVox_VST3 KoraVox_Standalone koravox_tests koravox_flowtest
 
       - name: DSP tests
         run: build/koravox_tests build
+
+      - name: Interface test (move, detach, hide modules)
+        run: |
+          exe=$(find build -type f -name koravox_flowtest | head -1)
+          xvfb-run -a -s "-screen 0 1600x1000x24" "$exe"
 
       - name: Validate plugin (pluginval)
         run: |

@@ -5,6 +5,7 @@
 #include "PitchDetector.h"
 #include "Psola.h"
 #include "Effects.h"
+#include "Smoothing.h"
 #include <array>
 #include <atomic>
 #include <memory>
@@ -70,6 +71,18 @@ struct EngineParams {
     float outputDb = 0.0f;
     float mix = 1.0f;                  // global dry/wet
     double bpm = 120.0;
+
+    // Voice smoothing (since 1.4.0)
+    float smoothAmount = 0.0f;         // "Lissage": 0..1 depth of the anti-resonance cuts
+    float smoothFinesse = 0.5f;        // 0 broad .. 1 surgical
+    float leveler = 0.0f;              // "Niveleur": 0..1
+    float velvet = 0.0f;               // "Velours": 0..1
+
+    // Section power switches (since 1.4.0): switching one off or on crossfades, never clicks.
+    // (The lead, doubler and choir switches are applied by the plug-in through their own levels.)
+    bool eqOn = true;                  // EQ + de-esser
+    bool smoothOn = true;              // Lissage + Niveleur + Velours
+    bool spaceOn = true;               // echo + reverb
 };
 
 // Result of the key detection (pitch-class histogram of the sung notes vs. key profiles)
@@ -96,6 +109,8 @@ public:
 
     // Metering / UI feedback (written on the audio thread)
     std::atomic<float> meterIn{ -100.0f }, meterOut{ -100.0f }, meterGr{ 0.0f }, meterDeEss{ 0.0f };
+    std::atomic<float> meterSmooth{ 0.0f }, meterLeveler{ 0.0f }; // largest Lissage cut, Niveleur gain (dB)
+    std::array<std::atomic<float>, ResonanceSuppressor::kBands> meterBands {}; // Lissage cut per band (dB), 1 kHz .. 8 kHz
     std::atomic<float> detectedMidi{ 0.0f };
     std::atomic<bool> detectedVoiced{ false };
     std::atomic<float> voiceTargets[kNumVoices];
@@ -167,6 +182,7 @@ private:
 
     // gains (smoothed)
     Smoothed gLead, gDouble, gHarm, gIn, gOut, gMix;
+    Smoothed gEqWet, gCompWet, gEcho, gRev;   // section crossfades / effect sends
 
     // chain
     VocalEQ eq;
@@ -175,6 +191,9 @@ private:
     Echo echo;
     Reverb reverb;
     Limiter limiter;
+    ResonanceSuppressor lissage;
+    Leveler leveler;
+    Velvet velvet;
     float lastRevSize = -1, lastRevDamp = -1;
     float envIn = 0, envOut = 0;
 };

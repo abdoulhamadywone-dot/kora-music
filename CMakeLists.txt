@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(KoraVox VERSION 1.3.0 LANGUAGES C CXX)
+project(KoraVox VERSION 1.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -105,6 +105,27 @@ if (KORAVOX_BUILD_PLUGIN)
             JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1)
         target_link_libraries(koravox_hosttest PRIVATE
             juce::juce_audio_processors juce::juce_gui_basics juce::juce_recommended_config_flags ${CMAKE_DL_LIBS})
+
+        # interface test: opens the editor, moves / detaches / hides modules like a user, checks
+        # the window follows and that the arrangement is saved with the project
+        juce_add_console_app(koravox_flowtest PRODUCT_NAME "KoraVox Flow Test")
+        target_sources(koravox_flowtest PRIVATE
+            tests/PluginFlowTest.cpp
+            src/plugin/PluginProcessor.cpp
+            src/plugin/PluginEditor.cpp
+            src/plugin/Presets.cpp
+            src/plugin/Updater.cpp)
+        target_compile_definitions(koravox_flowtest PRIVATE
+            JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1
+            KORAVOX_VERSION="${KORAVOX_REPORTED_VERSION}"
+            KORAVOX_UPDATE_REPO="abdoulhamadywone-dot/kora-music"
+            KORAVOX_UPDATE_NO_AUTOCHECK=1
+            KORAVOX_UPDATE_NO_LAUNCH=1)
+        if (MSVC)
+            target_compile_options(koravox_flowtest PRIVATE /utf-8)
+        endif()
+        target_link_libraries(koravox_flowtest PRIVATE
+            koravox_dsp juce::juce_audio_utils juce::juce_cryptography juce::juce_recommended_config_flags ${CMAKE_DL_LIBS})
     endif()
 
     if (MSVC)

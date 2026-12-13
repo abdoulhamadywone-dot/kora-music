@@ -1,7 +1,9 @@
 # KoraVox Harmonizer — Guide d'utilisation
 
-KoraVox est un plugin gratuit pour les voix : **harmoniseur 6 voix**, **doublage**, **autotune**, **changeur de voix**
-et **chaîne de mixage complète** (EQ, de-esseur, compresseur, écho, reverb, limiteur), dans un seul effet.
+KoraVox est un plugin gratuit pour les voix : **harmoniseur 6 voix**, **doublage**, **autotune**, **changeur de voix**,
+**lissage de la voix** et **chaîne de mixage complète** (EQ, de-esseur, compresseur, écho, reverb, limiteur), dans un
+seul effet. L'interface est faite de **modules** que vous pouvez déplacer, détacher, masquer ou couper, pour ne garder
+à l'écran que ce dont vous avez besoin.
 
 Formats : VST3 (Windows / macOS / Linux), AU (macOS) et application autonome.
 
@@ -94,6 +96,23 @@ enregistré sa voix deux fois. **Serré** = doublage précis, **Désaccord** = �
 - **Anti-sss** : baisse les harmonies sur les « s », « ch » et respirations (sinon les sifflantes sont dédoublées).
 - Pour chaque voix : **Intervalle**, **Niveau**, **Pan**, **Formant**, **Désaccord** (en cents), **Retard** (en ms).
 
+### Lissage de la voix (nouveau en 1.4)
+Rend la voix plus **lisse et plus douce**, sans la changer de caractère : c'est le même principe que les « suppresseurs de
+résonances » utilisés en studio (de-esseur multibande dynamique). Les quatre réglages sont à 0 par défaut : la voix
+n'est pas touchée tant que vous ne les montez pas.
+
+| Réglage | Rôle |
+|---|---|
+| **Lissage** | Repère en continu les fréquences qui « sortent » de la voix entre 1 et 8 kHz (sons durs, nasillards ou perçants) et les adoucit **seulement au moment où elles dépassent**. Une voix déjà équilibrée n'est pas modifiée. 30-60 % = lissage naturel, 100 % = voix très douce |
+| **Finesse** | Largeur des corrections : vers 0 % elles sont larges et douces, vers 100 % étroites et chirurgicales (seule la résonance est touchée) |
+| **Niveleur** | Rapproche les passages faibles et les passages forts, lentement, à l'échelle des phrases (comme une main sur le fader) : la voix reste présente sans écraser les attaques comme un compresseur. Les silences et les bruits de pièce ne sont pas remontés |
+| **Velours** | Ajoute un peu de chaleur (harmoniques douces, comme un préampli à lampe) et adoucit légèrement l'extrême aigu. Effet discret, sans distorsion audible |
+
+L'écran **Résonances lissées** montre en direct, bande par bande, la quantité adoucie, et **Niveleur** la correction
+de niveau en cours. Commencez par **Lissage 40 %**, **Niveleur 30 %**, **Velours 30 %** (ou le preset
+*Lissage > Voix lisse (douce)*), puis ajustez à l'oreille. Pour les « s » très forts, gardez le **Dé-esseur** de la
+section Égaliseur : les deux se complètent.
+
 ### Chaîne de mixage
 - **Égaliseur** : entrée, coupe-bas, graves, boue (320 Hz), présence (3,2 kHz), air (11 kHz), de-esseur.
 - **Compresseur** : seuil, ratio, attaque, relâche, gain (avec indicateur de réduction de gain).
@@ -102,15 +121,40 @@ enregistré sa voix deux fois. **Serré** = doublage précis, **Désaccord** = �
 
 ---
 
-## 4. Presets
-- Presets d'usine classés par catégorie : Harmonie, Doublage, Autotune, Voix, Mixage, Espace.
+## 4. Organiser l'interface : modules déplaçables
+Chaque section est un **module** avec une barre de titre. Vous pouvez arranger KoraVox comme vous voulez :
+
+- **Déplacer** : attrapez un module par son **titre** et lâchez-le sur un autre module : les deux **échangent leur
+  place** (par exemple *Doublage* à la place de *Tonalité & harmonie*). Lâché sous la dernière rangée, il passe à la fin.
+- **Détacher** : le bouton à deux carrés du titre détache le module. Il **flotte** au-dessus de l'interface et se
+  pose où vous voulez dans la fenêtre. Le même bouton (flèche) le **rattache** à sa place.
+- **Masquer** : la croix du titre masque le module. La fenêtre du plugin **se réduit** aux modules affichés : gardez
+  par exemple seulement *Chœur* et *Réglage des voix*, ou seulement *Égaliseur*. Un module masqué **continue de
+  fonctionner** : masquer n'est pas couper.
+- **Barre « Modules »** (sous l'en-tête) : un clic sur un nom affiche ou masque le module. Sa petite lumière indique si
+  la section est allumée ou coupée.
+- **Couper une section** : l'interrupteur **Actif** du titre coupe le son de la section (lead, doublage, chœur,
+  lissage, égaliseur, compresseur, espace). Le module devient gris, ses réglages sont gardés pour plus tard.
+- **Cartes des voix** : dans *Réglage des voix*, attrapez une carte par son en-tête (Voix 1, Voix 2...) et lâchez-la
+  sur une autre pour échanger leur place.
+- **Clic droit** sur un titre : détacher / rattacher, masquer, couper ou allumer la section, tout afficher,
+  **Disposition d'origine**.
+- **Disposition d'origine** (bouton à droite de la barre « Modules ») remet tous les modules à leur place.
+
+La disposition est **enregistrée avec le projet** Cubase, et la dernière utilisée sert de point de départ pour les
+nouvelles instances de KoraVox. La fenêtre reste redimensionnable par son coin en bas à droite.
+
+---
+
+## 5. Presets
+- Presets d'usine classés par catégorie : Harmonie, Doublage, Autotune, Voix, Lissage, Mixage, Espace.
 - **Sauver** enregistre vos réglages dans `Documents/KoraVox/Presets` (fichiers `.kvpreset`). Ils apparaissent ensuite
   dans la liste sous *Mes presets*.
 - Les presets VST3 de Cubase (`.vstpreset`) fonctionnent aussi.
 
 ---
 
-## 5. Conseils pour une voix propre, sans artefacts
+## 6. Conseils pour une voix propre, sans artefacts
 1. Donnez au plugin une voix **sèche** (sans reverb ni écho avant KoraVox).
 2. Réglez la **bonne tonalité** (ou utilisez **Détecter la tonalité**) : c'est ce qui fait sonner juste les harmonies
    et l'autotune. Avec une mauvaise tonalité, l'autotune ramène la voix vers de mauvaises notes.
@@ -118,10 +162,12 @@ enregistré sa voix deux fois. **Serré** = doublage précis, **Désaccord** = �
 4. Montez **Humain** (30-60 %) et ajoutez un petit **Retard** différent sur chaque voix (5-20 ms) pour un chœur vivant.
 5. Placez les harmonies **plus bas** que la voix lead (-6 à -12 dB) et répartissez-les en stéréo avec le **Pan**.
 6. Pour des refrains très larges, combinez **Doublage** et 2 à 4 voix d'harmonie.
+7. Pour une voix **lisse**, montez d'abord **Lissage** (30-60 %) avant de baisser les aigus à l'égaliseur : il ne
+   corrige que les moments durs et garde la brillance du reste de la voix.
 
 ---
 
-## 6. Mises à jour
+## 7. Mises à jour
 - À chaque ouverture de la fenêtre du plugin, KoraVox regarde sur GitHub si une nouvelle version existe
   (il faut être connecté à Internet ; la vérification est faite au plus une fois par heure).
 - Si c'est le cas, une fenêtre présente les nouveautés et le bouton en haut à droite devient **doré**

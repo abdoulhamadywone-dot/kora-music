@@ -160,6 +160,19 @@ static double tonePower(const std::vector<float>& x, size_t from, size_t to, dou
     return s1 * s1 + s2 * s2 - c * s1 * s2;
 }
 
+// RMS level (dB) of x[from, to) seen through a 4th-order band-pass at f (Q 6)
+static double bandDb(const std::vector<float>& x, size_t from, size_t to, float f, double sr) {
+    Biquad b, b2; b.set(Biquad::BandPass, f, 6.0f, 0, (float) sr); b2.set(Biquad::BandPass, f, 6.0f, 0, (float) sr);
+    double acc = 0;
+    for (size_t i = 0; i < to; ++i) { const float y = b2.process(b.process(x[i])); if (i >= from) acc += (double) y * y; }
+    return 10.0 * std::log10(acc / (double) std::max<size_t>(1, to - from) + 1e-20);
+}
+static double rmsDb(const std::vector<float>& x, size_t from, size_t to) {
+    double acc = 0;
+    for (size_t i = from; i < to; ++i) acc += (double) x[i] * x[i];
+    return 10.0 * std::log10(acc / (double) std::max<size_t>(1, to - from) + 1e-20);
+}
+
 int main(int argc, char** argv) {
     std::string outDir = argc > 1 ? argv[1] : ".";
     const double sr = 48000;
@@ -503,6 +516,134 @@ int main(int argc, char** argv) {
                 if (!std::isfinite(r.L[i]) || !std::isfinite(r.R[i])) { allFinite = false; break; }
         }
         CHECK(allFinite, "no NaN/Inf for any shift, starting from digital silence");
+    }
+
+    // ---------------------------------------------------------------- voice smoothing (1.4.0)
+    std::printf("[voice smoothing]\n");
+    {
+        // the chain alone: lead untouched, no compressor / limiter / low cut
+        EngineParams base; base.compOn = false; base.limiterOn = false; base.hpfHz = 20;
+        auto sung = singer.sing({ { 57, 1.2f }, { 60, 1.0f }, { 0, 0.3f }, { 62, 1.2f }, { 59, 1.3f } }, false);
+        for (auto& v : sung) v *= 1.6f;
+        // a harsh, ringing resonance at 3.15 kHz (+14 dB, narrow), as a bad room or microphone gives
+        std::vector<float> harsh = sung;
+        { Biquad pk; pk.set(Biquad::Peak, 3150.0f, 7.0f, 14.0f, (float) sr); for (auto& v : harsh) v = pk.process(v); }
+        const size_t a0 = (size_t) (0.5 * sr) + (size_t) L, a1 = harsh.size();
+
+        EngineParams p = base;
+        e.reset(); auto off = render(e, p, harsh, 256, sr);
+        p.smoothAmount = 1.0f; p.smoothFinesse = 0.6f;
+        e.reset(); auto on = render(e, p, harsh, 256, sr);
+        const double resCut = bandDb(off.L, a0, a1, 3150, sr) - bandDb(on.L, a0, a1, 3150, sr);
+        double other = 0; int no = 0;
+        for (float f : { 900.0f, 1400.0f, 5000.0f, 8000.0f }) { other += bandDb(off.L, a0, a1, f, sr) - bandDb(on.L, a0, a1, f, sr); ++no; }
+        std::printf("  cut per band:");
+        for (float f : { 500.0f, 900.0f, 1400.0f, 2000.0f, 2500.0f, 3150.0f, 4000.0f, 5000.0f, 6300.0f, 8000.0f, 10000.0f })
+            std::printf(" %.0f:%.1f", f, bandDb(off.L, a0, a1, f, sr) - bandDb(on.L, a0, a1, f, sr));
+        std::printf("\n  input spectrum:");
+        for (float f : { 500.0f, 900.0f, 1400.0f, 2000.0f, 2500.0f, 3150.0f, 4000.0f, 5000.0f, 6300.0f, 8000.0f, 10000.0f })
+            std::printf(" %.0f:%.1f", f, bandDb(off.L, a0, a1, f, sr));
+        std::printf("\n");
+        other /= no;
+        const double total = rmsDb(off.L, a0, a1) - rmsDb(on.L, a0, a1);
+        std::printf("  Lissage 100 %%: resonance %.1f dB lower, rest of the voice %.1f dB, overall %.1f dB\n", resCut, other, total);
+        CHECK(resCut - other > 4.0, "the ringing resonance is tamed (%.1f dB more than the rest)", resCut - other);
+        CHECK(std::fabs(other) < 2.0, "the rest of the voice keeps its level (%.1f dB)", other);
+        CHECK(clickScore(std::vector<float>(on.L.begin() + L, on.L.end())) < std::max(12.0f, 2.0f * clickScore(harsh)),
+              "no clicks from the moving cuts");
+
+        // an even spectrum (no resonance) is left alone
+        std::vector<float> noise(48000 * 2);
+        { std::mt19937 rng(7); std::normal_distribution<float> nd(0, 0.05f); Biquad tilt; tilt.set(Biquad::LowShelf, 800, 0.7f, 6, (float) sr);
+          for (auto& v : noise) v = tilt.process(nd(rng)); }
+        e.reset(); render(e, p, noise, 256, sr);
+        std::printf("  even spectrum: largest cut %.1f dB\n", e.meterSmooth.load());
+        CHECK(e.meterSmooth.load() > -2.0f, "an even spectrum is not cut (%.1f dB)", e.meterSmooth.load());
+
+        // Niveleur: a quiet phrase between two loud ones comes up, silence is not pushed up
+        std::vector<float> ride;
+        auto phrase = singer.sing({ { 60, 1.8f } }, false);
+        const float lv[3] = { 1.4f, 0.18f, 1.4f };
+        std::vector<size_t> starts;
+        for (int k = 0; k < 3; ++k) {
+            starts.push_back(ride.size());
+            for (float v : phrase) ride.push_back(v * lv[k]);
+            for (int i = 0; i < (int) (0.6 * sr); ++i) ride.push_back(0.0003f * std::sin(0.37f * (float) i)); // quiet room tone
+        }
+        auto phraseDb = [&](const RenderResult& r, int k) {
+            const auto& y = r.L;
+            return rmsDb(y, starts[(size_t) k] + (size_t) L + 9600, starts[(size_t) k] + (size_t) L + phrase.size() - 4800);
+        };
+        auto gapDb = [&](const RenderResult& r) { return rmsDb(r.L, starts[2] - 20000 + (size_t) L, starts[2] - 2000 + (size_t) L); };
+        p = base; e.reset(); auto rideOff = render(e, p, ride, 256, sr);
+        p.leveler = 1.0f; e.reset(); auto rideOn = render(e, p, ride, 256, sr);
+        const double spreadIn = phraseDb(rideOff, 0) - phraseDb(rideOff, 1), spreadOut = phraseDb(rideOn, 0) - phraseDb(rideOn, 1);
+        const double gapUp = gapDb(rideOn) - gapDb(rideOff);
+        std::printf("  Niveleur 100 %%: loud/quiet phrases %.1f dB apart -> %.1f dB, room tone %+.1f dB\n", spreadIn, spreadOut, gapUp);
+        CHECK(spreadIn - spreadOut > 5.0, "the quiet phrase is brought up (%.1f dB closer)", spreadIn - spreadOut);
+        CHECK(gapUp < 3.0, "pauses are not pushed up (%+.1f dB)", gapUp);
+
+        // Velours: warmth that does not depend on the level, no fold-back, level kept
+        auto sine = [&](float f, float amp, int n) { std::vector<float> x((size_t) n); for (int i = 0; i < n; ++i) x[(size_t) i] = amp * (float) std::sin(2 * M_PI * f * i / sr); return x; };
+        auto h2Db = [&](const std::vector<float>& y, float f) {
+            const size_t from = (size_t) L + 24000, to = y.size() - 1000;
+            return 10.0 * std::log10(tonePower(y, from, to, 2 * f, sr) / tonePower(y, from, to, f, sr));
+        };
+        p = base; p.velvet = 1.0f;
+        e.reset(); auto loud = render(e, p, sine(440, 0.5f, 96000), 256, sr);
+        e.reset(); auto soft = render(e, p, sine(440, 0.02f, 96000), 256, sr);
+        const double hl = h2Db(loud.L, 440), hs = h2Db(soft.L, 440);
+        std::printf("  Velours 100 %%: 2nd harmonic %.1f dB (loud), %.1f dB (soft)\n", hl, hs);
+        CHECK(hl > -40.0 && hl < -12.0, "adds gentle warmth (2nd harmonic %.1f dB)", hl);
+        CHECK(std::fabs(hl - hs) < 3.0, "the same warmth whatever the level (%.1f vs %.1f dB)", hl, hs);
+        e.reset(); auto hi = render(e, p, sine(10000, 0.5f, 96000), 256, sr);
+        const size_t f0 = (size_t) L + 24000, f1 = hi.L.size() - 1000;
+        const double alias = 10.0 * std::log10(tonePower(hi.L, f0, f1, 18000, sr) / tonePower(hi.L, f0, f1, 10000, sr) + 1e-20);
+        std::printf("  Velours on 10 kHz: fold-back at 18 kHz %.1f dB\n", alias);
+        CHECK(alias < -70.0, "no aliasing (%.1f dB)", alias);
+        e.reset(); auto vv = render(e, p, sung, 256, sr);
+        p.velvet = 0; e.reset(); auto v0 = render(e, p, sung, 256, sr);
+        const double dv = rmsDb(vv.L, a0, a1) - rmsDb(v0.L, a0, a1);
+        CHECK(std::fabs(dv) < 1.0, "Velours keeps the level (%+.2f dB)", dv);
+
+        // section switches: flipping every section on and off while singing never clicks
+        EngineParams q = base; q.compOn = true; q.presenceDb = 4; q.airDb = 3; q.deEss = 0.6f; q.mudDb = -3;
+        q.smoothAmount = 0.8f; q.leveler = 0.7f; q.velvet = 0.8f; q.echoMix = 0.3f; q.reverbMix = 0.3f; q.compRatio = 4; q.compThreshDb = -24;
+        std::vector<float> y(sung.size() * 2);
+        std::vector<float> yr(sung.size() * 2);
+        std::vector<float> twice = sung; twice.insert(twice.end(), sung.begin(), sung.end());
+        e.reset();
+        {
+            std::vector<float> inBuf(256);
+            for (size_t pos = 0, blockNo = 0; pos < twice.size(); pos += 256, ++blockNo) {
+                const int n = (int) std::min<size_t>(256, twice.size() - pos);
+                EngineParams t = q;
+                const int phase = (int) (blockNo / 70);                // about every 0.37 s
+                t.eqOn = phase % 2 == 0; t.compOn = phase % 3 != 1; t.smoothOn = phase % 4 < 2; t.spaceOn = phase % 5 < 3;
+                std::memcpy(inBuf.data(), twice.data() + pos, sizeof(float) * (size_t) n);
+                const float* ins[1] = { inBuf.data() };
+                float* outs[2] = { y.data() + pos, yr.data() + pos };
+                e.process(ins, 1, outs, 2, n, t, nullptr, 0);
+            }
+        }
+        e.reset(); auto steady = render(e, q, twice, 256, sr);
+        const float cs = clickScore(std::vector<float>(y.begin() + L, y.end()));
+        const float cr = clickScore(std::vector<float>(steady.L.begin() + L, steady.L.end()));
+        bool finite = true; for (float v : y) if (! std::isfinite(v)) finite = false;
+        std::printf("  click score while switching sections: %.1f (without switching %.1f)\n", cs, cr);
+        CHECK(cs < std::max(12.0f, 1.5f * cr), "switching sections on and off never clicks (%.1f)", cs);
+        CHECK(finite, "no NaN/Inf with every smoothing effect on");
+
+        // cost of the three effects together
+        EngineParams c = base; c.smoothAmount = 1; c.leveler = 1; c.velvet = 1;
+        std::vector<float> longIn; for (int k = 0; k < 4; ++k) longIn.insert(longIn.end(), harsh.begin(), harsh.end());
+        e.reset(); auto t1 = render(e, c, longIn, 256, sr);
+        e.reset(); auto t0 = render(e, base, longIn, 256, sr);
+        const double extra = 100.0 * (t1.seconds - t0.seconds) / (longIn.size() / sr);
+        std::printf("  Lissage + Niveleur + Velours: %.1f%% of one core\n", extra);
+        CHECK(extra < (onCI ? 15.0 : 5.0), "light on the CPU (%.1f%% of one core)", extra);
+        writeWav(outDir + "/demo_smooth_in.wav", harsh, harsh, (int) sr);
+        writeWav(outDir + "/demo_smooth_out.wav", on.L, on.R, (int) sr);
     }
 
     // ---------------------------------------------------------------- block-size independence

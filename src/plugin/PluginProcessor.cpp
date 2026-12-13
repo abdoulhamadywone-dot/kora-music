@@ -127,6 +127,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout KoraVoxProcessor::createLayo
     L.add(std::make_unique<APB>(juce::ParameterID { ids::limiter, 1 }, "Limiteur", true));
     L.add(fp(ids::output, "Sortie", NR(-24, 12, 0.1f), 0, dbs));
     L.add(fp(ids::mix, "Mix (dry/wet)", NR(0, 1, 0.001f), 1, pct));
+
+    // --- since 1.4.0: voice smoothing and section power switches (added last: older projects
+    //     and presets keep their parameters and sound exactly the same)
+    L.add(fp(ids::smoothAmt, "Lissage", NR(0, 1, 0.001f), 0, pct));
+    L.add(fp(ids::smoothFin, "Lissage finesse", NR(0, 1, 0.001f), 0.5f, pct));
+    L.add(fp(ids::leveler, "Niveleur", NR(0, 1, 0.001f), 0, pct));
+    L.add(fp(ids::velvet, "Velours", NR(0, 1, 0.001f), 0, pct));
+    L.add(std::make_unique<APB>(juce::ParameterID { ids::smoothOn, 1 }, "Lissage actif", true));
+    L.add(std::make_unique<APB>(juce::ParameterID { ids::leadOn, 1 }, "Voix lead active", true));
+    L.add(std::make_unique<APB>(juce::ParameterID { ids::dblOn, 1 }, "Doublage actif", true));
+    L.add(std::make_unique<APB>(juce::ParameterID { ids::harmOn, 1 }, U("Chœur actif"), true));
+    L.add(std::make_unique<APB>(juce::ParameterID { ids::eqOn, 1 }, U("Égaliseur actif"), true));
+    L.add(std::make_unique<APB>(juce::ParameterID { ids::spaceOn, 1 }, "Espace actif", true));
     return L;
 }
 
@@ -210,6 +223,26 @@ void KoraVoxProcessor::readParams(EngineParams& p) {
     p.limiterOn = b(ids::limiter);
     p.outputDb = f(ids::output);
     p.mix = f(ids::mix);
+
+    // since 1.4.0
+    p.smoothAmount = f(ids::smoothAmt);
+    p.smoothFinesse = f(ids::smoothFin);
+    p.leveler = f(ids::leveler);
+    p.velvet = f(ids::velvet);
+    p.smoothOn = b(ids::smoothOn);
+    p.eqOn = b(ids::eqOn);
+    p.spaceOn = b(ids::spaceOn);
+    // A section switched off sounds as if it were not there; its settings are kept for when it
+    // is switched on again (every change below is smoothed by the engine).
+    if (! b(ids::leadOn)) {                 // the voice as sung: no correction, no shift, unity level
+        p.correction = 0.0f;
+        p.leadPitch = 0.0f;
+        p.leadFormant = 0.0f;
+        p.leadLevelDb = 0.0f;
+        p.leadMute = b(ids::leadMute);
+    }
+    if (! b(ids::dblOn)) p.doubleLevelDb = -60.0f;
+    if (! b(ids::harmOn)) for (auto& v : p.voices) v.on = false;
 }
 
 void KoraVoxProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
@@ -294,11 +327,17 @@ bool KoraVoxProcessor::loadUserPreset(const juce::File& file) {
     return true;
 }
 
+juce::File KoraVoxProcessor::defaultLayoutFile() {
+    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+        .getChildFile("KoraVox").getChildFile("layout.txt");
+}
+
 void KoraVoxProcessor::getStateInformation(juce::MemoryBlock& destData) {
     auto state = apvts.copyState();
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
     xml->setAttribute("presetName", currentPresetName);
     xml->setAttribute("version", KORAVOX_VERSION);
+    if (uiLayout.isNotEmpty()) xml->setAttribute("uiLayout", uiLayout);
     copyXmlToBinary(*xml, destData);
 }
 
@@ -307,6 +346,13 @@ void KoraVoxProcessor::setStateInformation(const void* data, int sizeInBytes) {
     if (xml && xml->hasTagName(apvts.state.getType())) {
         apvts.replaceState(juce::ValueTree::fromXml(*xml));
         currentPresetName = xml->getStringAttribute("presetName", juce::String::fromUTF8("Défaut"));
+        const auto layout = xml->getStringAttribute("uiLayout");
+        if (layout.isNotEmpty()) {
+            // the host may call this on any thread: the editor picks the layout up on its timer
+            juce::MessageManager::callAsync([safe = juce::WeakReference<KoraVoxProcessor>(this), layout] {
+                if (auto* self = safe.get()) { self->uiLayout = layout; ++self->uiLayoutSerial; }
+            });
+        }
     }
 }
 

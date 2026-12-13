@@ -44,7 +44,7 @@ void Engine::prepare(double sampleRate, int maxBlockSize) {
     dblMod[1].seed(1717u); dblMod[1].setRate(0.9f, fsr);
 
     const int ramp = (int) (0.03 * sr);
-    for (auto* s : { &gLead, &gDouble, &gHarm, &gIn, &gOut, &gMix }) s->setRampLength(ramp);
+    for (auto* s : { &gLead, &gDouble, &gHarm, &gIn, &gOut, &gMix, &gEqWet, &gCompWet, &gEcho, &gRev }) s->setRampLength(ramp);
 
     eq.reset();
     deEsser.prepare(fsr);
@@ -52,6 +52,9 @@ void Engine::prepare(double sampleRate, int maxBlockSize) {
     echo.prepare(fsr);
     reverb.prepare(fsr);
     limiter.prepare(fsr);
+    lissage.prepare(fsr);
+    leveler.prepare(fsr);
+    velvet.prepare(fsr);
     lastRevSize = lastRevDamp = -1;
     reset();
 }
@@ -77,6 +80,8 @@ void Engine::reset() {
     leadProcMix = 0; leadVoicedMix = 0; outHint = 0;
     gLead.reset(1); gDouble.reset(0); gHarm.reset(1); gIn.reset(1); gOut.reset(1); gMix.reset(1);
     eq.reset(); deEsser.reset(); comp.reset(); echo.reset(); reverb.reset(); limiter.reset();
+    gEqWet.reset(1); gCompWet.reset(1); gEcho.reset(0); gRev.reset(0);
+    lissage.reset(); leveler.reset(); velvet.reset();
     envIn = envOut = 0;
 }
 
@@ -285,7 +290,16 @@ void Engine::process(const float* const* in, int numIn, float* const* out, int n
     eq.hpHz = p.hpfHz; eq.lowDb = p.lowDb; eq.mudDb = p.mudDb; eq.presDb = p.presenceDb; eq.airDb = p.airDb;
     eq.update((float) sr);
     deEsser.amount = p.deEss;
-    comp.enabled = p.compOn; comp.threshDb = p.compThreshDb; comp.ratio = p.compRatio;
+    gEqWet.setTarget(p.eqOn ? 1.0f : 0.0f);
+    lissage.amount = p.smoothOn ? std::clamp(p.smoothAmount, 0.0f, 1.0f) : 0.0f;
+    lissage.finesse = p.smoothFinesse;
+    leveler.amount = p.smoothOn ? std::clamp(p.leveler, 0.0f, 1.0f) : 0.0f;
+    velvet.amount = p.smoothOn ? std::clamp(p.velvet, 0.0f, 1.0f) : 0.0f;
+    // the compressor always runs; its switch crossfades between compressed and uncompressed
+    gCompWet.setTarget(p.compOn ? 1.0f : 0.0f);
+    gEcho.setTarget(p.spaceOn ? std::max(p.echoMix, 0.0f) : 0.0f);
+    gRev.setTarget(p.spaceOn ? std::max(p.reverbMix, 0.0f) : 0.0f);
+    comp.enabled = true; comp.threshDb = p.compThreshDb; comp.ratio = p.compRatio;
     comp.attackMs = p.compAttackMs; comp.releaseMs = p.compReleaseMs; comp.makeupDb = p.compMakeupDb;
     comp.update();
     static const float divisionBeats[] = { 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 2.0f / 3.0f, 1.0f / 3.0f };
@@ -330,8 +344,11 @@ void Engine::process(const float* const* in, int numIn, float* const* out, int n
     }
     meterIn.store(gainToDb(envIn));
     meterOut.store(gainToDb(envOut));
-    meterGr.store(comp.lastGrDb);
-    meterDeEss.store(deEsser.lastGrDb);
+    meterGr.store(comp.lastGrDb * gCompWet.current);
+    meterDeEss.store(deEsser.lastGrDb * gEqWet.current);
+    meterSmooth.store(lissage.lastGrDb);
+    meterLeveler.store(leveler.lastGainDb);
+    for (int k = 0; k < ResonanceSuppressor::kBands; ++k) meterBands[(size_t) k].store(lissage.bandCutDb(k));
 }
 
 void Engine::processChunk(int n, const EngineParams& p, const int* midiNotes, int numMidiNotes) {
@@ -464,15 +481,32 @@ void Engine::processChunk(int n, const EngineParams& p, const int* midiNotes, in
         float R = leadR * gl + dblR * gd + busR[(size_t) i] * gh;
 
         // mixing chain
-        L = eq.process(0, L);
-        R = eq.process(1, R);
-        deEsser.process(L, R);
-        comp.process(L, R);
+        // EQ + de-esser (crossfaded by the section switch)
+        {
+            float wL = eq.process(0, L), wR = eq.process(1, R);
+            deEsser.process(wL, wR);
+            const float w = gEqWet.next();
+            L += (wL - L) * w;
+            R += (wR - R) * w;
+        }
+        // voice smoothing: anti-resonances, then the rider evens the level before the compressor
+        lissage.process(L, R);
+        leveler.process(L, R);
+        {
+            const float mk = Compressor::dbToGainFast(p.compMakeupDb);
+            float cL = L, cR = R;
+            comp.process(cL, cR);
+            const float w = gCompWet.next();
+            L = L * mk + (cL - L * mk) * w;
+            R = R * mk + (cR - R * mk) * w;
+        }
+        velvet.process(L, R);
         float eL = 0, eR = 0, rL = 0, rR = 0;
-        if (p.echoMix > 0.0005f) echo.process(L, R, eL, eR);
-        if (p.reverbMix > 0.0005f) reverb.process(L, R, rL, rR);
-        L += eL * p.echoMix + rL * p.reverbMix;
-        R += eR * p.echoMix + rR * p.reverbMix;
+        const float ge = gEcho.next(), gr = gRev.next();
+        if (ge > 0.0005f || gEcho.isSmoothing()) echo.process(L, R, eL, eR);
+        if (gr > 0.0005f || gRev.isSmoothing()) reverb.process(L, R, rL, rR);
+        L += eL * ge + rL * gr;
+        R += eR * ge + rR * gr;
 
         const float mx = gMix.next();
         L = dl * (1.0f - mx) + L * mx;

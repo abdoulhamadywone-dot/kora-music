@@ -54,6 +54,17 @@ inline const char* revWidth = "revWidth";
 inline const char* limiter = "limiter";
 inline const char* output = "output";
 inline const char* mix = "mix";
+// since 1.4.0
+inline const char* smoothAmt = "smoothAmt";   // Lissage (anti-resonances)
+inline const char* smoothFin = "smoothFin";   // Lissage finesse
+inline const char* leveler = "leveler";       // Niveleur
+inline const char* velvet = "velvet";         // Velours
+inline const char* smoothOn = "smoothOn";     // section power switches (all on by default)
+inline const char* leadOn = "leadOn";
+inline const char* dblOn = "dblOn";
+inline const char* harmOn = "harmOn";
+inline const char* eqOn = "eqOn";
+inline const char* spaceOn = "spaceOn";
 
 inline juce::String voice(int v, const char* what) { return "v" + juce::String(v + 1) + "_" + what; }
 } // namespace ids
@@ -105,6 +116,12 @@ public:
     // keeps the shared update checker (and a running download) alive while KoraVox is loaded
     juce::SharedResourcePointer<Updater> updater;
 
+    // Interface layout (module order, hidden / floating modules, size). Saved with the project and
+    // remembered as the default for new instances. Message thread only.
+    juce::String uiLayout;
+    int uiLayoutSerial = 0;            // bumped when the host restores a project's layout
+    static juce::File defaultLayoutFile();
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void readParams(koravox::EngineParams& p);
@@ -119,5 +136,6 @@ private:
     int currentProgram = 0;
     int lastLatency = -1;
 
+    JUCE_DECLARE_WEAK_REFERENCEABLE(KoraVoxProcessor)
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(KoraVoxProcessor)
 };

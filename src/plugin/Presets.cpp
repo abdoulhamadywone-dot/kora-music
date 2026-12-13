@@ -111,6 +111,18 @@ const std::vector<FactoryPreset>& factoryPresets() {
             { "limiter", 1 } } },
         { "Espace", "Reverb grande salle", withChain({ { "revMix", 0.35f }, { "revSize", 0.85f }, { "revPre", 40 }, { "revDamp", 0.4f } }) },
         { "Espace", "Écho dub", withChain({ { "echoMix", 0.3f }, { "echoFb", 0.6f }, { "echoDiv", 4 }, { "revMix", 0.15f } }) },
+
+        // ------------------------------------------------------------ Voice smoothing (since 1.4.0)
+        { "Lissage", "Voix lisse (douce)", withChain({
+            { "smoothAmt", 0.5f }, { "smoothFin", 0.5f }, { "leveler", 0.5f }, { "velvet", 0.35f } }) },
+        { "Lissage", "Voix lisse + autotune naturel", withChain({
+            { "smoothAmt", 0.45f }, { "leveler", 0.5f }, { "velvet", 0.3f },
+            { "correction", 1.0f }, { "retune", 45 }, { "tuneHuman", 0.45f }, { "flexTune", 0.2f } }) },
+        { "Lissage", "Voix soyeuse (aigus doux)", withChain({
+            { "smoothAmt", 0.7f }, { "smoothFin", 0.35f }, { "leveler", 0.4f }, { "velvet", 0.6f }, { "deEss", 0.55f } }) },
+        { "Lissage", "Voix chaude et régulière (RnB)", withChain({
+            { "smoothAmt", 0.35f }, { "leveler", 0.7f }, { "velvet", 0.55f }, { "eqLow", 1.5f },
+            { "revMix", 0.2f }, { "revSize", 0.55f } }) },
     };
     return list;
 }

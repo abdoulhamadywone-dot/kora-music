@@ -47,7 +47,13 @@ std::unique_ptr<juce::PropertiesFile> Updater::openSettings() {
     return std::make_unique<juce::PropertiesFile>(o);
 }
 
-bool Updater::autoCheckEnabled() { return openSettings()->getBoolValue("autoCheckUpdates", true); }
+bool Updater::autoCheckEnabled() {
+#if defined(KORAVOX_UPDATE_NO_AUTOCHECK) // test builds: never go online by themselves
+    return false;
+#else
+    return openSettings()->getBoolValue("autoCheckUpdates", true);
+#endif
+}
 
 void Updater::setAutoCheckEnabled(bool b) {
     auto s = openSettings();

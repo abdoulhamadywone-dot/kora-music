@@ -11,6 +11,7 @@
 //   corr=0..1  retune=ms  pitch=semis  formant=semis  lead=dB  leadmute=0/1
 //   v1..v6=interval (enables the voice)  v1db=-6  v1pan=0  harm=dB  snap=0..1  humanize=0..1
 //   double=dB  reverb=0..1  echo=0..1  comp=0/1  mix=0..1
+//   smooth=0..1 finesse=0..1 leveler=0..1 velvet=0..1 smoothon/eqon/spaceon=0/1  (since 1.4.0)
 //   (and any extra engine parameter the build supports, see apply() below)
 #include "../src/dsp/Engine.h"
 #include <chrono>
@@ -120,6 +121,13 @@ int main(int argc, char** argv) {
     p.vibrato = get("vib", 1);
     p.sibilanceGate = get("sib", 0.7f);
     p.glideMs = get("glide", 40);
+    p.smoothAmount = get("smooth", 0);       // Lissage 0..1
+    p.smoothFinesse = get("finesse", 0.5f);
+    p.leveler = get("leveler", 0);           // Niveleur 0..1
+    p.velvet = get("velvet", 0);             // Velours 0..1
+    p.smoothOn = get("smoothon", 1) > 0.5f;
+    p.eqOn = get("eqon", 1) > 0.5f;
+    p.spaceOn = get("spaceon", 1) > 0.5f;
     for (int v = 0; v < kNumVoices; ++v) {
         std::string k = "v" + std::to_string(v + 1);
         if (kv.count(k)) {
