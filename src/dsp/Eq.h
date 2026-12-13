@@ -60,6 +60,7 @@ inline bool isDynamic(const BandParams& b) { return b.on && (b.dynRange > 0.001f
 
 class Equalizer {
 public:
+    Equalizer() : scopePre((size_t) kScope, 0.0f), scopePost((size_t) kScope, 0.0f) {}   // usable before prepare()
     void prepare(double sampleRate, int maxBlock);
     void reset();
     void setParams(const Params& p) { target = p; }

@@ -183,6 +183,11 @@ static void testMidSideSolo() {
 
 static void testStabilityAndCpu() {
     std::printf("stability and CPU\n");
+    {   // a host may open the window (analyser) before preparing the plug-in
+        Equalizer fresh; std::vector<float> a(Equalizer::kScope), b(Equalizer::kScope);
+        fresh.copyScope(a.data(), b.data(), Equalizer::kScope);
+        std::printf("  analyser read before prepare: ok\n");
+    }
     const double fs = 48000;
     std::mt19937 rng(3); std::uniform_real_distribution<float> u(0, 1); std::normal_distribution<float> nd(0, 0.3f);
     Equalizer e; Params p; e.setParams(p); e.prepare(fs, 512);
