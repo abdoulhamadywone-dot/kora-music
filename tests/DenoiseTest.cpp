@@ -9,6 +9,7 @@
 // Usage: dmd_tests [outDir] [voice.wav]   (voice.wav: optional real vocal for extra renders)
 #include "../src/dsp/Engine.h"
 #include "TestUtil.h"
+#include <array>
 #include <chrono>
 #include <cstdlib>
 #include <functional>
@@ -673,6 +674,270 @@ int main(int argc, char** argv) {
         size_t tail = 0;
         for (size_t i = n - 4000; i < n; ++i) tail += std::fabs(out[0][i]) < 1.0f ? 1 : 0;
         CHECK(finite && tail == 4000, "NaN / infinity / huge samples do not break the output");
+    }
+
+    // ------------------------------------------------------------------ 1.1: modes and latency
+    std::printf("[modes]\n");
+    {
+        Engine e; e.prepare(sr, 2);
+        const int mix = e.latencyFor(0), direct = e.latencyFor(1);
+        CHECK(direct < (int) (0.05 * sr) && mix - direct >= (int) (1.2 * sr) && mix - direct < (int) (1.25 * sr),
+              "latency: Direct %.1f ms, Mixage %.2f s (1.2 s of look-ahead)", 1000.0 * direct / sr, mix / sr);
+        const size_t n = (size_t) (sr * 3);
+        Chans in = { tu::whiteNoise(n, -20, 1), tu::whiteNoise(n, -20, 2) };
+        Params p; p.lookMode = 1;
+        Chans out = run(e, p, in, nullptr, 480);
+        const int L = e.latencySamples();
+        double mx = 0;
+        for (int c = 0; c < 2; ++c)
+            for (size_t i = (size_t) L; i < n; ++i) mx = std::max(mx, (double) std::fabs(out[c][i] - in[c][i - L]));
+        CHECK(L == direct && mx < 2e-5, "Direct mode, all off = input delayed by exactly %d samples (max error %.1e)", L, mx);
+    }
+
+    // ------------------------------------------------------------------ 1.1: the recogniser
+    std::printf("[recogniser]\n");
+    std::shared_ptr<const YamnetModel> model;
+#ifdef DMD_MODEL_FILE
+    model = loadYamnetModelFile(DMD_MODEL_FILE);
+#endif
+    CHECK(model != nullptr, "sound recogniser weights load (3.8 MB, 521 classes)");
+    // a phone ringing (440 + 480 Hz, 1 s on, 0.5 s off) and a wailing siren (650-1300 Hz)
+    auto ring = [](double rate, size_t n, double levelDb, double phase0) {
+        std::vector<float> y(n);
+        const double a = tu::dbToAmp(levelDb) / std::sqrt(0.5 + 0.5);
+        for (size_t i = 0; i < n; ++i) {
+            const double t = (double) i / rate;
+            const double on = std::fmod(t + phase0, 1.5) < 1.0 ? 1.0 : 0.0;
+            y[i] = (float) (a * on * (std::sin(2 * M_PI * 440 * t) + std::sin(2 * M_PI * 480 * t)));
+        }
+        return y;
+    };
+    if (model) {
+        auto groups = [&](const std::vector<float>& x, double rate, std::vector<std::array<float, kNumCategories>>& cats) {
+            LogMelFrontEnd fe; fe.prepare(rate);
+            YamnetRunner net(model);
+            std::vector<float> frames, scores(kYamnetClasses);
+            for (size_t pos = 0; pos < x.size(); pos += 512) {
+                const int f = fe.push(x.data() + pos, (int) std::min<size_t>(512, x.size() - pos));
+                for (int i = 0; i < f; ++i) frames.insert(frames.end(), fe.frame(i), fe.frame(i) + kMelBands);
+            }
+            const int total = (int) (frames.size() / kMelBands);
+            for (int s = 0; s + kPatchFrames <= total; s += kPatchHop) {
+                net.run(&frames[(size_t) s * kMelBands], scores.data());
+                std::array<float, kNumCategories> c {}; float voice = 0;
+                SoundScene::categoryScores(scores.data(), c.data(), voice);
+                cats.push_back(c);
+            }
+        };
+        const int phones = categoryIndex("phones"), sirens = categoryIndex("sirens");
+        for (double rate : { 44100.0, 48000.0 }) {
+            std::vector<std::array<float, kNumCategories>> cats;
+            groups(ring(rate, (size_t) (4 * rate), -20, 0.0), rate, cats);
+            float worst = 1;
+            for (auto& c : cats) worst = std::min(worst, c[(size_t) phones]);
+            CHECK(! cats.empty() && worst > 0.8f, "%.0f Hz: a phone ringing is heard as 'phones' in every patch (lowest %.2f)", rate, worst);
+        }
+        {
+            const size_t n = (size_t) (4 * sr);
+            std::vector<float> y(n);
+            double ph = 0;
+            for (size_t i = 0; i < n; ++i) {
+                ph += 2 * M_PI * (975 + 325 * std::sin(2 * M_PI * (double) i / sr / 1.6)) / sr;
+                y[i] = (float) (0.3 * std::sin(ph) + 0.12 * std::sin(2 * ph) + 0.06 * std::sin(3 * ph));
+            }
+            std::vector<std::array<float, kNumCategories>> cats;
+            groups(y, sr, cats);
+            int hits = 0;
+            for (auto& c : cats) hits += c[(size_t) sirens] >= kCategories[sirens].threshold ? 1 : 0;
+            CHECK(hits * 10 >= (int) cats.size() * 6, "a wailing siren is heard as 'sirens' in %d of %d patches", hits, (int) cats.size());
+        }
+        {
+            std::vector<std::array<float, kNumCategories>> cats;
+            groups(tu::whiteNoise((size_t) (3 * sr), -80, 4), sr, cats);
+            int any = 0;
+            for (auto& c : cats) for (int k = 0; k < kNumCategories; ++k) any += c[(size_t) k] >= kCategories[k].threshold ? 1 : 0;
+            CHECK(any == 0, "near silence: no sound group heard (%d)", any);
+        }
+    }
+
+    // ------------------------------------------------------------------ 1.1: sounds ticked / kept
+    std::printf("[sounds between the phrases]\n");
+    if (model) {
+        // long gaps: a phone ringing as loud as the singer, at least 1 s from every phrase
+        const double secs = 30;
+        std::vector<Phrase> ph;
+        for (double t = 1.0; t + 2.5 < secs; t += 5.0) ph.push_back({ t, 2.5, 57.0 + std::fmod(t, 4.0) });
+        std::vector<uint8_t> voiced;
+        const std::vector<float> lead = tu::singPhrases(sr, secs, ph, voiced, 81, -20.0);
+        const size_t n = lead.size();
+        std::vector<float> rings(n, 0.0f);
+        std::vector<uint8_t> ringMask(n, 0);
+        for (const Phrase& q : ph) {
+            const size_t a = (size_t) ((q.start + q.length + 1.0) * sr), b = a + (size_t) (0.5 * sr);
+            if (b + (size_t) (1.0 * sr) >= n) break;
+            const auto r = ring(sr, b - a, -20, 0.0);
+            for (size_t i = a; i < b; ++i) { rings[i] = r[i - a]; ringMask[i] = 1; }
+        }
+        std::vector<float> mix = lead;
+        add(mix, rings);
+        add(mix, tu::pinkNoise(n, -70, 33));
+        Chans in = { mix };
+        auto render = [&](unsigned int mask, int lookMode, int block, std::vector<float>& y) {
+            Engine e; e.setModel(model); e.prepare(sr, 1);
+            Params p; p.gateOn = true; p.gateDb = 24; p.removeMask = mask; p.lookMode = lookMode; p.offline = true;
+            Chans out = run(e, p, in, nullptr, block);
+            y = aligned(out[0], e.latencySamples());
+            return e.getScene();
+        };
+        std::vector<float> y, yRandom, yKept, yDirect;
+        const SceneReport sc = render(defaultRemoveMask(), 0, 512, y);
+        const int phones = categoryIndex("phones");
+        CHECK(sc.model && sc.heard(phones), "the phone is listed (heard %.1f s, best score %.2f)", sc.count[phones] * kPatchHopSeconds,
+              sc.best[phones]);
+        const auto voi = inside(voiced, sr, true, 0.05, 0.0);
+        const size_t cut = (size_t) (2 * sr);
+        const double red = rmsDb(in[0], ringMask, cut) - rmsDb(y, ringMask, cut);
+        const double lvl = frameLevelChange(y, lead, voi, cut);
+        double worstVoice = 0;   // every 20 ms of the phrases
+        for (size_t s = 0; s + 882 + cut < n; s += 882) {
+            bool ok = true;
+            for (size_t i = s; i < s + 882 && ok; i += 21) ok = voi[i] != 0;
+            if (! ok) continue;
+            double a = 0, b = 0;
+            for (size_t i = s; i < s + 882; ++i) { a += (double) y[i] * y[i]; b += (double) mix[i] * mix[i]; }
+            worstVoice = std::min(worstVoice, 10 * std::log10((a + 1e-30) / (b + 1e-30)));
+        }
+        CHECK(red > 18, "ticked: the phone, as loud as the singer, down by %.1f dB", red);
+        CHECK(std::fabs(lvl) < 0.2 && worstVoice > -1.0, "ticked: the phrases untouched (median %+.2f dB, worst 20 ms %+.2f dB)", lvl,
+              worstVoice);
+        render(defaultRemoveMask() & ~(1u << phones), 0, 512, yKept);
+        const double redKept = rmsDb(in[0], ringMask, cut) - rmsDb(yKept, ringMask, cut);
+        CHECK(redKept < 6.5, "unticked: the phone is kept (down by %.1f dB only)", redKept);
+        render(defaultRemoveMask(), 0, 0, yRandom);
+        double md = 0;
+        for (size_t i = 0; i < n; ++i) md = std::max(md, (double) std::fabs(y[i] - yRandom[i]));
+        CHECK(md == 0.0, "offline render with the recogniser: same output with any host block size (max difference %.1e)", md);
+        render(defaultRemoveMask(), 1, 512, yDirect);
+        const double redDirect = rmsDb(in[0], ringMask, cut) - rmsDb(yDirect, ringMask, cut);
+        CHECK(redDirect < 3.0, "Direct mode: no decision without the look-ahead (the phone down by %.1f dB)", redDirect);
+        tu::writeWav(outDir + "/sounds_in.wav", { in[0] }, (int) sr);
+        tu::writeWav(outDir + "/sounds_out.wav", { y }, (int) sr);
+    }
+
+    // ------------------------------------------------------------------ 1.1: background under the voice
+    std::printf("[background under the voice]\n");
+    {
+        Session s = makeSession(sr, 40, 91);
+        const size_t n = s.mix.size();
+        // people talking further away (several voices, reverberant), over a little room tone
+        std::vector<float> bg = tu::pinkNoise(n, -66, 92);
+        for (int who = 0; who < 3; ++who) {
+            std::vector<uint8_t> v2;
+            std::vector<Phrase> far;
+            for (double t = 0.1 + 0.15 * who; t < 39; t += 0.42 + 0.05 * who) far.push_back({ t, 0.28, 47 + 4 * who + std::fmod(t * 5, 5) });
+            std::vector<float> talk = tu::singPhrases(sr, 40, far, v2, 93 + (unsigned) who, -38.0, 0.85 + 0.1 * who);
+            for (size_t i = 0; i < n; ++i) {
+                float r = talk[i];
+                for (int tap = 1; tap <= 5; ++tap) {
+                    const size_t d = (size_t) ((0.013 + 0.004 * who) * tap * sr);
+                    if (i >= d) r += (float) std::pow(0.6, tap) * talk[i - d];
+                }
+                bg[i] += r;
+            }
+        }
+        add(s.mix, bg);
+        Chans in = { s.mix };
+        Engine e; e.prepare(sr, 1);
+        const Report r = analyse(e, in, nullptr);
+        CHECK(r.ambUnderFound, "background under the voice found (%.1f dB below the lead)", r.ambUnderDb);
+        auto residual = [&](bool amb, std::vector<float>& y) {
+            Engine e2; e2.prepare(sr, 1); e2.setLearned(e.getLearned());
+            Params p; p.noiseOn = true; p.gateOn = true; p.ambOn = amb; p.ambDb = 10;
+            Chans out = run(e2, p, in, nullptr, 512);
+            y = aligned(out[0], e2.latencySamples());
+        };
+        std::vector<float> y0, y1;
+        residual(false, y0);
+        residual(true, y1);
+        const auto voi = inside(s.voiced, sr, true, 0.1, 3.0);
+        const size_t cut = (size_t) (2 * sr);
+        std::vector<float> d0(n), d1(n);
+        for (size_t i = 0; i < n; ++i) { d0[i] = y0[i] - s.lead[i]; d1[i] = y1[i] - s.lead[i]; }
+        const double bgIn = rmsDb(bg, voi, cut), left0 = rmsDb(d0, voi, cut), left1 = rmsDb(d1, voi, cut);
+        const double lvl = frameLevelChange(y1, s.lead, voi, cut);
+        // voices further away have the same harmonics as the singer: only what lies between the
+        // singer's harmonics can go without touching the voice
+        CHECK(left1 < left0 - 0.5, "under the voice: background %.1f dBFS, left %.1f without / %.1f dBFS with the stage", bgIn, left0, left1);
+        CHECK(std::fabs(lvl) < 0.3, "voice level unchanged (%+.2f dB)", lvl);
+        const auto b0 = bandLevels(y0, sr, voi, cut), b1 = bandLevels(y1, sr, voi, cut);
+        double worst = 0;
+        for (size_t k = 1; k + 1 < b0.size(); ++k) worst = std::max(worst, std::fabs(b1[k] - b0[k]));
+        CHECK(worst < 1.5, "voice bands within %.2f dB of the render without the stage", worst);
+        tu::writeWav(outDir + "/background_in.wav", { in[0] }, (int) sr);
+        tu::writeWav(outDir + "/background_out.wav", { y1 }, (int) sr);
+    }
+
+    // ------------------------------------------------------------------ 1.1: room echo
+    std::printf("[room echo]\n");
+    {
+        Session s = makeSession(sr, 40, 101);
+        const size_t n = s.mix.size();
+        // a bare room: RT60 0.8 s, reflections from 20 ms on
+        const double rt = 0.8;
+        const size_t len = (size_t) (1.2 * sr), pre = (size_t) (0.02 * sr);
+        std::vector<float> h(len, 0.0f);
+        std::mt19937 rng(102);
+        std::normal_distribution<float> nd(0, 1);
+        double eh = 0;
+        for (size_t i = pre; i < len; ++i) {
+            h[i] = nd(rng) * (float) std::exp(-6.9078 * (double) i / sr / rt);
+            eh += (double) h[i] * h[i];
+        }
+        // reverberation about 6 dB under the direct sound
+        const float g = (float) (0.5 / std::sqrt(eh));
+        std::vector<float> wet(n, 0.0f);
+        {
+            const int F = 1 << 18;
+            RealFft fft; fft.init(F);
+            std::vector<float> a(F), b(F), o(F);
+            std::vector<cpx> A(F / 2 + 1), B(F / 2 + 1);
+            std::fill(b.begin(), b.end(), 0.0f);
+            for (size_t i = 0; i < len; ++i) b[i] = h[i] * g;
+            fft.forward(b.data(), B.data());
+            const size_t hop = (size_t) F - len;
+            for (size_t s0 = 0; s0 < n; s0 += hop) {
+                std::fill(a.begin(), a.end(), 0.0f);
+                for (size_t i = 0; i < hop && s0 + i < n; ++i) a[i] = s.lead[s0 + i];
+                fft.forward(a.data(), A.data());
+                for (size_t k = 0; k < A.size(); ++k) A[k] *= B[k];
+                fft.inverse(A.data(), o.data());
+                for (size_t i = 0; i < (size_t) F && s0 + i < n; ++i) wet[s0 + i] += o[i];
+            }
+        }
+        std::vector<float> mix = s.lead;
+        add(mix, wet);
+        add(mix, tu::whiteNoise(n, -80, 103));
+        Chans in = { mix };
+        Engine e; e.prepare(sr, 1);
+        const Report r = analyse(e, in, nullptr);
+        CHECK(r.reverbFound && r.rt60 > 0.4f && r.rt60 < 1.2f, "room echo found, decay %.2f s (room: %.2f s), echo %.0f%% of a held note", r.rt60, rt, 100.0 * e.getLearned().reverbShare);
+        Params p; p.reverbOn = true; p.reverbDb = 6;
+        Chans out = run(e, p, in, nullptr, 512);
+        const auto y = aligned(out[0], e.latencySamples());
+        // the tails: 80 to 500 ms after the end of each phrase
+        std::vector<uint8_t> tail(n, 0);
+        for (const Phrase& q : phrasesFor(40)) {
+            const size_t a = (size_t) ((q.start + q.length + 0.08) * sr), b = (size_t) ((q.start + q.length + 0.5) * sr);
+            for (size_t i = a; i < b && i < n; ++i) tail[i] = s.voiced[i] ? 0 : 1;
+        }
+        const size_t cut = (size_t) (2 * sr);
+        const double redTail = rmsDb(in[0], tail, cut) - rmsDb(y, tail, cut);
+        const auto voi = inside(s.voiced, sr, true, 0.1, 3.0);
+        const double lvl = frameLevelChange(y, mix, voi, cut);
+        CHECK(redTail > 3.0, "echo after the phrases down by %.1f dB", redTail);
+        CHECK(lvl > -1.5 && lvl < 0.2, "inside the phrases: %+.2f dB (a little of the echo under the voice)", lvl);
+        tu::writeWav(outDir + "/echo_in.wav", { in[0] }, (int) sr);
+        tu::writeWav(outDir + "/echo_out.wav", { y }, (int) sr);
     }
 
     // ------------------------------------------------------------------ a real vocal (optional)

@@ -1,6 +1,8 @@
 // Diagnostic Musique Denoise — plug-in processor (see PluginProcessor.h)
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "DmdModelData.h"
+#include <mutex>
 
 using APF = juce::AudioParameterFloat;
 using APC = juce::AudioParameterChoice;
@@ -11,6 +13,20 @@ static juce::String U(const char* t) { return juce::String::fromUTF8(t); }
 static juce::String dbRed(float v, int) { return v < 0.05f ? U("0 dB") : "-" + juce::String(v, v < 10 ? 1 : 0) + " dB"; }
 static juce::String dbSigned(float v, int) { return (v > 0 ? "+" : "") + juce::String(v, 1) + " dB"; }
 static juce::String hz(float v, int) { return juce::String(juce::roundToInt(v)) + " Hz"; }
+
+// The recogniser's weights, built into the plug-in, unpacked once and shared by every instance
+// (freed when the last one closes).
+static std::shared_ptr<const dmd::YamnetModel> sharedModel() {
+    static std::mutex lock;
+    static std::weak_ptr<const dmd::YamnetModel> shared;
+    std::lock_guard<std::mutex> lk(lock);
+    auto m = shared.lock();
+    if (m == nullptr) {
+        m = dmd::loadYamnetModel(DmdModelData::yamnetint8_bin, (size_t) DmdModelData::yamnetint8_binSize);
+        shared = m;
+    }
+    return m;
+}
 
 juce::AudioProcessorValueTreeState::ParameterLayout DenoiseProcessor::createLayout() {
     juce::AudioProcessorValueTreeState::ParameterLayout l;
@@ -34,9 +50,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout DenoiseProcessor::createLayo
     reduction(ids::bleedAmt, U("Repisse casque : réduction"), 30.0f, 12.0f);
     boolean(ids::gateOn, U("Voix autour : actif"));
     reduction(ids::gateAmt, U("Voix autour : réduction"), 40.0f, 18.0f);
-    l.add(std::make_unique<APF>(juce::ParameterID { ids::gateThr, 1 }, U("Voix autour : seuil"),
+    l.add(std::make_unique<APF>(juce::ParameterID { ids::gateThr, 1 }, U("Voix autour : priorité voix proche"),
                                 NR(-12.0f, 12.0f, 0.1f), 0.0f,
                                 juce::AudioParameterFloatAttributes().withLabel("dB").withStringFromValueFunction(dbSigned)));
+    boolean(ids::ambOn, U("Ambiance sous la voix : active"));
+    reduction(ids::ambAmt, U("Ambiance sous la voix : réduction"), 20.0f, 10.0f);
+    boolean(ids::reverbOn, U("Écho de la pièce : actif"));
+    reduction(ids::reverbAmt, U("Écho de la pièce : réduction"), 12.0f, 6.0f);
+    l.add(std::make_unique<APC>(juce::ParameterID { ids::lookMode, 1 }, U("Mode"),
+                                juce::StringArray { U("Mixage (anticipation 1,2 s)"), U("Direct (faible latence)") }, 0));
     boolean(ids::listen, U("Écouter ce qui est enlevé"));
     l.add(std::make_unique<APF>(juce::ParameterID { ids::output, 1 }, U("Sortie"), NR(-12.0f, 12.0f, 0.1f), 0.0f,
                                 juce::AudioParameterFloatAttributes().withLabel("dB").withStringFromValueFunction(dbSigned)));
@@ -49,6 +71,9 @@ DenoiseProcessor::DenoiseProcessor()
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)
                          .withInput("Instrumental (side-chain)", juce::AudioChannelSet::stereo(), false)),
       apvts(*this, nullptr, "DiagnosticDenoise", createLayout()) {
+    auto model = sharedModel();
+    modelLoaded = model != nullptr;
+    engine.setModel(std::move(model));
     startTimerHz(10);
 }
 
@@ -75,8 +100,20 @@ bool DenoiseProcessor::sidechainBusEnabled() const {
 void DenoiseProcessor::prepareToPlay(double sampleRate, int) {
     currentRate.store(sampleRate);
     const int nch = juce::jlimit(1, dmd::Engine::kMaxChannels, getMainBusNumOutputChannels());
+    dmd::Params p;
+    p.lookMode = (int) std::lround(P(ids::lookMode)->load());
+    engine.setParams(p);                  // the mode sets the latency
     engine.prepare(sampleRate, nch);
-    const int lat = engine.latencySamples();
+    prepared = true;
+    lastLatency = -1;
+    updateLatency();
+}
+
+// The latency follows the mode (Mixage holds the audio back 1.2 s to recognise the sounds before
+// they play; Direct is for recording). The host compensates it: the vocal stays in time.
+void DenoiseProcessor::updateLatency() {
+    if (! prepared) return;
+    const int lat = engine.latencyFor((int) std::lround(P(ids::lookMode)->load()));
     if (lat != lastLatency) { setLatencySamples(lat); lastLatency = lat; }
 }
 
@@ -93,6 +130,11 @@ void DenoiseProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Midi
     p.bleedOn = on(ids::bleedOn);   p.bleedDb = P(ids::bleedAmt)->load();
     p.gateOn = on(ids::gateOn);     p.gateDb = P(ids::gateAmt)->load();
     p.gateThresholdOffsetDb = P(ids::gateThr)->load();
+    p.ambOn = on(ids::ambOn);       p.ambDb = P(ids::ambAmt)->load();
+    p.reverbOn = on(ids::reverbOn); p.reverbDb = P(ids::reverbAmt)->load();
+    p.removeMask = removeMask.load();
+    p.lookMode = (int) std::lround(P(ids::lookMode)->load());
+    p.offline = isNonRealtime();          // export: wait for the recogniser, same result every time
     p.listenRemoved = on(ids::listen);
     p.outputDb = P(ids::output)->load();
     run(buffer, p);
@@ -102,7 +144,12 @@ void DenoiseProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Midi
 // the vocal in time with the other tracks) and the switch is click-free.
 void DenoiseProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) {
     juce::ScopedNoDenormals noDenormals;
-    if (buffer.getNumSamples() > 0) run(buffer, dmd::Params());
+    if (buffer.getNumSamples() <= 0) return;
+    dmd::Params p;
+    p.lookMode = (int) std::lround(P(ids::lookMode)->load());   // same latency as when active
+    p.removeMask = removeMask.load();
+    p.offline = isNonRealtime();
+    run(buffer, p);
 }
 
 void DenoiseProcessor::run(juce::AudioBuffer<float>& buffer, const dmd::Params& p) {
@@ -145,6 +192,30 @@ void DenoiseProcessor::resetLearned() {
     ++diagnosisCount;
 }
 
+void DenoiseProcessor::setRemoveMask(unsigned int mask) {
+    if (removeMask.exchange(mask) == mask) return;
+    updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true));   // the project has changed
+}
+
+void DenoiseProcessor::setSoundRemoved(int c, bool remove) {
+    if (c < 0 || c >= dmd::kNumCategories) return;
+    const unsigned int bit = 1u << c, m = removeMask.load();
+    setRemoveMask(remove ? (m | bit) : (m & ~bit));
+    if (remove) setParam(ids::gateOn, 1.0f);
+}
+
+int DenoiseProcessor::soundsToRemove(const dmd::SceneReport& scene, const dmd::Report& r) const {
+    static const int music = dmd::categoryIndex("music");
+    const unsigned int mask = removeMask.load();
+    int n = 0;
+    for (int c = 0; c < dmd::kNumCategories; ++c) {
+        if (! ((mask >> c) & 1u) || scene.count[c] < 3) continue;
+        if (c == music && r.sidechain && r.bleedFound) continue;
+        ++n;
+    }
+    return n;
+}
+
 void DenoiseProcessor::setParam(const char* id, float plain) {
     if (auto* prm = apvts.getParameter(id)) {
         const float v = prm->convertTo0to1(plain);
@@ -162,10 +233,15 @@ void DenoiseProcessor::applyDiagnosis(const dmd::Report& r) {
     setParam(ids::rumbleOn, r.rumbleFound ? 1.0f : 0.0f);
     // without the instrumental on the side-chain the bleed cannot be removed (only reported)
     setParam(ids::bleedOn, r.bleedFound && r.sidechain ? 1.0f : 0.0f);
-    setParam(ids::gateOn, r.ambienceFound ? 1.0f : 0.0f);
+    // voices and noises around: found between the phrases, or a sound to remove was recognised
+    const bool sounds = soundsToRemove(engine.getScene(), r) > 0;
+    setParam(ids::gateOn, r.ambienceFound || sounds ? 1.0f : 0.0f);
+    setParam(ids::ambOn, r.ambUnderFound ? 1.0f : 0.0f);
+    setParam(ids::reverbOn, r.reverbFound ? 1.0f : 0.0f);
 }
 
 void DenoiseProcessor::timerCallback() {
+    updateLatency();
     if (! engine.analysisFinished()) return;
     const auto r = engine.getReport();
     {
@@ -193,13 +269,24 @@ const FloatField kFloats[] = {
     { "ambiencePercent", &dmd::Report::ambiencePercent }, { "gateThresholdDb", &dmd::Report::gateThresholdDb },
     { "gapActivePercent", &dmd::Report::gapActivePercent }, { "hfFlux", &dmd::Report::hfFlux },
     { "midFlux", &dmd::Report::midFlux }, { "flatnessDb", &dmd::Report::flatnessDb },
+    { "rt60", &dmd::Report::rt60 }, { "ambUnderDb", &dmd::Report::ambUnderDb },
 };
 const BoolField kBools[] = {
     { "valid", &dmd::Report::valid }, { "noiseFound", &dmd::Report::noiseFound }, { "humFound", &dmd::Report::humFound },
     { "rumbleFound", &dmd::Report::rumbleFound }, { "sidechain", &dmd::Report::sidechain },
     { "bleedFound", &dmd::Report::bleedFound }, { "musicInGaps", &dmd::Report::musicInGaps },
-    { "ambienceFound", &dmd::Report::ambienceFound },
+    { "ambienceFound", &dmd::Report::ambienceFound }, { "reverbFound", &dmd::Report::reverbFound },
+    { "ambUnderFound", &dmd::Report::ambUnderFound },
 };
+
+// The sound groups are saved by name, so a group added in a later version gets its default.
+juce::String maskToString(unsigned int mask, bool removed) {
+    juce::StringArray a;
+    for (int c = 0; c < dmd::kNumCategories; ++c)
+        if ((((mask >> c) & 1u) != 0) == removed) a.add(dmd::kCategories[c].id);
+    return a.joinIntoString(" ");
+}
+
 } // namespace
 
 void DenoiseProcessor::getStateInformation(juce::MemoryBlock& destData) {
@@ -212,6 +299,8 @@ void DenoiseProcessor::getStateInformation(juce::MemoryBlock& destData) {
     le->setAttribute("humHz", l.humHz);
     le->setAttribute("gateThresholdDb", l.gateThresholdDb);
     le->setAttribute("hasProfile", l.hasProfile);
+    le->setAttribute("rt60", l.rt60);
+    le->setAttribute("reverbShare", l.reverbShare);
     juce::StringArray prof;
     for (float v : l.profileDb) prof.add(juce::String(v, 2));
     le->setAttribute("profileDb", prof.joinIntoString(" "));
@@ -223,6 +312,20 @@ void DenoiseProcessor::getStateInformation(juce::MemoryBlock& destData) {
         for (const auto& f : kFloats) de->setAttribute(f.name, d.report.*(f.field));
         for (const auto& b : kBools) de->setAttribute(b.name, d.report.*(b.field));
     }
+
+    // the sounds: which are removed, and what was heard (the list comes back with the project)
+    auto* se = xml->createNewChildElement("Sounds");
+    const unsigned int mask = removeMask.load();
+    se->setAttribute("remove", maskToString(mask, true));
+    se->setAttribute("keep", maskToString(mask, false));
+    const auto scene = engine.getScene();
+    se->setAttribute("seconds", scene.seconds);
+    juce::StringArray heard;
+    for (int c = 0; c < dmd::kNumCategories; ++c)
+        if (scene.count[c] > 0)
+            heard.add(juce::String(dmd::kCategories[c].id) + ":" + juce::String(scene.count[c]) + ":"
+                      + juce::String(scene.best[c], 3) + ":" + juce::String(scene.lastSeconds[c], 2));
+    se->setAttribute("heard", heard.joinIntoString(" "));
     copyXmlToBinary(*xml, destData);
 }
 
@@ -238,7 +341,31 @@ void DenoiseProcessor::setStateInformation(const void* data, int sizeInBytes) {
         const auto prof = juce::StringArray::fromTokens(le->getStringAttribute("profileDb"), " ", "");
         l.hasProfile = le->getBoolAttribute("hasProfile", false) && prof.size() == dmd::kProfileBands;
         for (int b = 0; b < dmd::kProfileBands && b < prof.size(); ++b) l.profileDb[b] = prof[b].getFloatValue();
+        l.rt60 = (float) le->getDoubleAttribute("rt60", 0.0);
+        l.reverbShare = (float) le->getDoubleAttribute("reverbShare", 0.0);
         xml->removeChildElement(le, true);
+    }
+    unsigned int mask = dmd::defaultRemoveMask();
+    dmd::SceneReport scene;
+    if (auto* se = xml->getChildByName("Sounds")) {
+        for (const auto& id : juce::StringArray::fromTokens(se->getStringAttribute("remove"), " ", "")) {
+            const int c = dmd::categoryIndex(id.toRawUTF8());
+            if (c >= 0) mask |= 1u << c;
+        }
+        for (const auto& id : juce::StringArray::fromTokens(se->getStringAttribute("keep"), " ", "")) {
+            const int c = dmd::categoryIndex(id.toRawUTF8());
+            if (c >= 0) mask &= ~(1u << c);
+        }
+        scene.seconds = (float) se->getDoubleAttribute("seconds", 0.0);
+        for (const auto& h : juce::StringArray::fromTokens(se->getStringAttribute("heard"), " ", "")) {
+            const auto f = juce::StringArray::fromTokens(h, ":", "");
+            const int c = f.size() == 4 ? dmd::categoryIndex(f[0].toRawUTF8()) : -1;
+            if (c < 0) continue;
+            scene.count[c] = juce::jmax(0, f[1].getIntValue());
+            scene.best[c] = f[2].getFloatValue();
+            scene.lastSeconds[c] = f[3].getFloatValue();
+        }
+        xml->removeChildElement(se, true);
     }
     if (auto* de = xml->getChildByName("Diagnosis")) {
         d.done = true;
@@ -249,6 +376,9 @@ void DenoiseProcessor::setStateInformation(const void* data, int sizeInBytes) {
     }
     apvts.replaceState(juce::ValueTree::fromXml(*xml));
     engine.setLearned(l);
+    removeMask.store(mask);
+    engine.restoreScene(scene);
+    updateLatency();
     {
         const juce::ScopedLock sl(diagLock);
         diagnosis = d;

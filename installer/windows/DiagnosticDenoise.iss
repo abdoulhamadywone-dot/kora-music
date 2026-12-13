@@ -64,6 +64,7 @@ Source: "{#PluginsDir}\x86\{#PluginFile}"; DestDir: "{commoncf32}\VST3"; Compone
 Source: "{#StandaloneDir}\{#AppExe}"; DestDir: "{app}"; Components: standalone; Check: Is64BitInstallMode; Flags: ignoreversion
 Source: "..\..\docs\GUIDE.md"; DestDir: "{app}"; DestName: "Guide Diagnostic Musique Denoise.txt"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "Licence.txt"; Flags: ignoreversion
+Source: "..\..\resources\YAMNET-LICENSE"; DestDir: "{app}"; DestName: "Licence YAMNet (reconnaissance des sons).txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\Diagnostic Musique Denoise"; Filename: "{app}\{#AppExe}"; Components: standalone; Check: Is64BitInstallMode

@@ -37,6 +37,11 @@ struct Report {
 
     float gateThresholdDb = -200;  // lead / background boundary found (-200 = unknown)
 
+    bool  reverbFound = false;     // the room echoes enough to be worth lowering
+    float rt60 = 0;                // room decay time measured on the phrase ends (s), 0 = unknown
+    bool  ambUnderFound = false;   // a background loud enough to be heard under the voice
+    float ambUnderDb = 0;          // lead level minus the background between the phrases (dB)
+
     // raw measurements behind the decisions (silences only)
     float gapActivePercent = 0;    // frames more than 6 dB above the quietest silences
     float hfFlux = 0, midFlux = 0; // average level change over ~25 ms, > 5 kHz / 300 Hz-3 kHz (dB)

@@ -4,7 +4,9 @@
 // instrumental on the side-chain, then: click "ANALYSER", play a vocal take (voice + hiss +
 // headphone bleed), click "TERMINER", and check that the window shows the report, that the right
 // boxes got ticked, that the take then comes out cleaner with the voice untouched, and that the
-// diagnostic is saved with the project. Also: a too-short analysis changes nothing.
+// diagnostic is saved with the project. Also: a too-short analysis changes nothing; the list of
+// recognised sounds (ticking, saved with the project, ticking turns the removal on); the two modes
+// and their latency.
 //
 // Usage: dmd_flowtest     (needs a display; xvfb-run on Linux CI)
 #include "../src/plugin/PluginProcessor.h"
@@ -120,6 +122,9 @@ static void prepare(DenoiseProcessor& proc, double sr) {
 }
 
 static bool on(DenoiseProcessor& p, const char* id) { return p.apvts.getRawParameterValue(id)->load() >= 0.5f; }
+static void setGate(DenoiseProcessor& p, bool v) {
+    if (auto* prm = p.apvts.getParameter(ids::gateOn)) prm->setValueNotifyingHost(v ? 1.0f : 0.0f);
+}
 
 int main() {
     juce::ScopedJuceInitialiser_GUI juceInit;
@@ -230,6 +235,42 @@ int main() {
             juce::PNGImageFormat png;
             check(os.openedOk() && png.writeImageToStream(img, os), "window snapshot written");
         }
+
+        // the recognised sounds: the list is shown, a tick is the user's choice and is saved
+        check(proc.recogniserReady(), "the sound recogniser is built in and loaded");
+        check(labelShows(*editor, juce::String::fromUTF8("Cochés = enlevés")), "the list of recognised sounds is shown");
+        const juce::String sheepName = juce::String::fromUTF8(dmd::kCategories[dmd::categoryIndex("sheep")].name);
+        auto* sheep = find<juce::ToggleButton>(*editor, [&](juce::ToggleButton& b) { return b.getButtonText() == sheepName; });
+        const unsigned sheepBit = 1u << dmd::categoryIndex("sheep");
+        check(sheep != nullptr && sheep->getToggleState() && (proc.getRemoveMask() & sheepBit) != 0,
+              "sheep and goats are ticked (removed) by default");
+        if (sheep != nullptr) {
+            sheep->triggerClick();
+            pump(200);
+            check((proc.getRemoveMask() & sheepBit) == 0 && ! sheep->getToggleState(), "unticking sheep and goats keeps them");
+        }
+        const juce::String musicName = juce::String::fromUTF8(dmd::kCategories[dmd::categoryIndex("music")].name);
+        std::printf("  sounds heard: ");
+        const auto scene = proc.engine.getScene();
+        for (int c = 0; c < dmd::kNumCategories; ++c)
+            if (scene.count[c] > 0) std::printf("%s (%.1f s) ", dmd::kCategories[c].id, scene.count[c] * dmd::kPatchHopSeconds);
+        std::printf("\n");
+        check(! on(proc, ids::gateOn) || d.report.ambienceFound,
+              "the instrumental heard through the headphones does not switch on the removal of sounds");
+
+        // the two modes: Mixage holds the audio back 1.2 s (recognition ahead), Direct is for recording
+        const int latMix = proc.getLatencySamples();
+        if (auto* mode = proc.apvts.getParameter(ids::lookMode)) {
+            mode->setValueNotifyingHost(1.0f);
+            pump(300);
+            const int latDirect = proc.getLatencySamples();
+            std::printf("  latency: Mixage %.3f s, Direct %.1f ms\n", latMix / sr, 1000.0 * latDirect / sr);
+            check(latMix >= (int) (1.2 * sr) && latMix < (int) (1.4 * sr), "Mixage: 1.2 s look-ahead reported as latency");
+            check(latDirect > 0 && latDirect < (int) (0.05 * sr), "Direct: latency under 50 ms");
+            mode->setValueNotifyingHost(0.0f);
+            pump(300);
+            check(proc.getLatencySamples() == latMix, "back to Mixage");
+        }
         proc.getStateInformation(savedState);
         window.setVisible(false);
         window.clearContentComponent();
@@ -244,6 +285,15 @@ int main() {
         check(d.done && d.report.valid && d.report.noiseFound && d.report.bleedFound, "the diagnostic is restored with the project");
         check(on(proc, ids::noiseOn) && on(proc, ids::bleedOn), "the ticked boxes are restored");
         check(proc.engine.getLearned().hasProfile, "the learnt noise profile is restored");
+        const unsigned sheepBit = 1u << dmd::categoryIndex("sheep"), dogBit = 1u << dmd::categoryIndex("dogs");
+        check((proc.getRemoveMask() & sheepBit) == 0 && (proc.getRemoveMask() & dogBit) != 0,
+              "the sounds ticked and unticked are restored");
+        pump(200);
+        check(proc.engine.getScene().count[dmd::categoryIndex("music")] > 0, "the list of sounds heard is restored");
+        // ticking a sound switches on the stage that removes it
+        setGate(proc, false);
+        proc.setSoundRemoved(dmd::categoryIndex("sheep"), true);
+        check((proc.getRemoveMask() & sheepBit) != 0 && on(proc, ids::gateOn), "ticking a sound switches the removal on");
     }
     {
         // an analysis of silence: no valid diagnostic, nothing changes

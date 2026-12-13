@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(DiagnosticMusiqueDenoise VERSION 1.0.0 LANGUAGES C CXX)
+project(DiagnosticMusiqueDenoise VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -27,8 +27,11 @@ add_library(dmd_dsp STATIC
     src/dsp/BleedCanceller.cpp
     src/dsp/NoiseTracker.cpp
     src/dsp/Analyzer.cpp
+    src/dsp/SoundClassifier.cpp
     src/dsp/Engine.cpp)
 target_include_directories(dmd_dsp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp)
+find_package(Threads REQUIRED)
+target_link_libraries(dmd_dsp PUBLIC Threads::Threads)
 if (MSVC)
     target_compile_options(dmd_dsp PRIVATE /O2 /fp:precise)
 else()
@@ -46,6 +49,11 @@ if (DMD_BUILD_TESTS)
     # developer tool: process a real recording, e.g. dmd_render voice.wav out.wav noise=12 gate=18
     add_executable(dmd_render tests/RenderFile.cpp)
     target_link_libraries(dmd_render PRIVATE dmd_dsp)
+    # developer tool: list the sounds recognised in a recording
+    add_executable(dmd_classify tests/ClassifyFile.cpp)
+    target_link_libraries(dmd_classify PRIVATE dmd_dsp)
+    target_compile_definitions(dmd_tests PRIVATE DMD_MODEL_FILE="${CMAKE_CURRENT_SOURCE_DIR}/resources/yamnet-int8.bin")
+    target_compile_definitions(dmd_render PRIVATE DMD_MODEL_FILE="${CMAKE_CURRENT_SOURCE_DIR}/resources/yamnet-int8.bin")
 endif()
 
 # ------------------------------------------------------------------ Plugin
@@ -70,6 +78,12 @@ if (DMD_BUILD_PLUGIN)
         set(DMD_REPORTED_VERSION "${PROJECT_VERSION}")
     endif()
 
+    # the sound recogniser's weights (YAMNet, Apache 2.0) are built into the plug-in: it works
+    # without internet and in offline renders
+    juce_add_binary_data(dmd_model_data HEADER_NAME DmdModelData.h NAMESPACE DmdModelData
+        SOURCES resources/yamnet-int8.bin)
+    set_target_properties(dmd_model_data PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
     juce_add_plugin(DiagnosticDenoise
         PRODUCT_NAME "Diagnostic Musique Denoise"
         COMPANY_NAME "KoraVox Audio"
@@ -87,7 +101,7 @@ if (DMD_BUILD_PLUGIN)
         COPY_PLUGIN_AFTER_BUILD FALSE
         VST3_CATEGORIES Fx Restoration
         AU_MAIN_TYPE kAudioUnitType_Effect
-        DESCRIPTION "Vocal clean-up: analyses a recording and removes air, hum, rumble, headphone bleed and background voices")
+        DESCRIPTION "Vocal clean-up: analyses a recording, recognises the sounds around the voice and removes what you tick")
 
     target_sources(DiagnosticDenoise PRIVATE
         src/plugin/PluginProcessor.cpp
@@ -127,7 +141,7 @@ if (DMD_BUILD_PLUGIN)
             target_compile_options(dmd_flowtest PRIVATE /utf-8)
         endif()
         target_link_libraries(dmd_flowtest PRIVATE
-            dmd_dsp juce::juce_audio_utils juce::juce_cryptography juce::juce_recommended_config_flags ${CMAKE_DL_LIBS})
+            dmd_dsp dmd_model_data juce::juce_audio_utils juce::juce_cryptography juce::juce_recommended_config_flags ${CMAKE_DL_LIBS})
     endif()
 
     if (MSVC)
@@ -139,6 +153,7 @@ if (DMD_BUILD_PLUGIN)
     target_link_libraries(DiagnosticDenoise
         PRIVATE
             dmd_dsp
+            dmd_model_data
             juce::juce_audio_utils
             juce::juce_cryptography
         PUBLIC

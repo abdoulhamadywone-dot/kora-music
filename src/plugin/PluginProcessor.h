@@ -1,4 +1,5 @@
-// Diagnostic Musique Denoise — plug-in processor (parameters, side-chain, state, diagnostic).
+// Diagnostic Musique Denoise — plug-in processor (parameters, side-chain, state, diagnostic,
+// the list of recognised sounds and which of them are removed).
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Engine.h"
@@ -17,6 +18,11 @@ inline const char* bleedAmt = "bleedAmt";
 inline const char* gateOn = "gateOn";
 inline const char* gateAmt = "gateAmt";
 inline const char* gateThr = "gateThr";
+inline const char* ambOn = "ambOn";          // 1.1: background under the voice
+inline const char* ambAmt = "ambAmt";
+inline const char* reverbOn = "reverbOn";    // 1.1: room echo
+inline const char* reverbAmt = "reverbAmt";
+inline const char* lookMode = "lookMode";    // 1.1: 0 = Mixage (look-ahead), 1 = Direct
 inline const char* listen = "listen";
 inline const char* output = "output";
 } // namespace ids
@@ -75,6 +81,17 @@ public:
     std::atomic<int> diagnosisCount { 0 };
     void resetLearned();              // forget the learnt noise profile / hum / boundary
 
+    // ---- recognised sounds (bit c = kCategories[c] is removed); saved with the project
+    unsigned int getRemoveMask() const { return removeMask.load(); }
+    // ticking a sound to remove also switches on "Voix et bruits autour" (the stage that removes it)
+    void setSoundRemoved(int category, bool remove);
+    void setRemoveMask(unsigned int mask);
+    void clearSounds() { engine.clearScene(); }
+    // recognised sounds that are ticked and were heard long enough to matter (0.36 s); music heard
+    // while the instrumental is on the side-chain is the headphone bleed, which has its own stage
+    int soundsToRemove(const dmd::SceneReport& scene, const dmd::Report& r) const;
+    bool recogniserReady() const { return modelLoaded; }
+
     bool sidechainConnected() const { return sideConnected.load(); }
     bool sidechainPlaying() const { return engine.sidechainActive(); }
     bool sidechainBusEnabled() const;
@@ -88,6 +105,7 @@ private:
     void run(juce::AudioBuffer<float>& buffer, const dmd::Params& p);
     void applyDiagnosis(const dmd::Report& r);
     void setParam(const char* id, float plainValue);
+    void updateLatency();
     std::atomic<float>* P(const char* id) { return apvts.getRawParameterValue(id); }
 
     mutable juce::CriticalSection diagLock;
@@ -96,6 +114,9 @@ private:
     std::atomic<double> currentRate { 44100.0 };
     std::atomic<bool> sideConnected { false };
     int lastLatency = -1;
+    std::atomic<unsigned int> removeMask { dmd::defaultRemoveMask() };
+    bool modelLoaded = false;
+    std::atomic<bool> prepared { false };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DenoiseProcessor)
 };

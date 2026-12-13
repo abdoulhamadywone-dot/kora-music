@@ -8,14 +8,27 @@
 //                         x rumble high-pass (zero phase)
 //                         x ambience gate between the phrases (looks 2 frames ahead)
 //       -> inverse STFT -> output gain ("listen to what is removed" = input - output)
-// Every stage fades in and out; the output never jumps. Latency is constant whatever is on.
+//
+// Version 1.1 adds, on the same STFT:
+//   - sound recognition (SoundClassifier.h) on the input, ahead of the processing: in "Mixage"
+//     mode the audio is held back 1.2 s, so a goat, a horn or a knock between two phrases is
+//     recognised before it plays and removed from its first instant, even when it is as loud as
+//     the singer; sound groups left unticked are kept (only lowered a little);
+//   - the background under the voice: its spectrum is learnt between the phrases (radio,
+//     traffic, generator, people further away) and taken out of the voice with the same gentle
+//     Wiener rule, never deeper than the amount;
+//   - the room echo: the late reverberation of the room (after 50 ms) is predicted from the
+//     past of the signal with the decay time measured on the take, and lowered.
+// Every stage fades in and out; the output never jumps. The latency only depends on the mode.
 #pragma once
 #include "Analyzer.h"
 #include "BleedCanceller.h"
 #include "Fft.h"
 #include "HumFilter.h"
 #include "NoiseTracker.h"
+#include "SoundClassifier.h"
 #include <atomic>
+#include <cmath>
 #include <mutex>
 #include <vector>
 
@@ -28,8 +41,26 @@ struct Params {
     bool  bleedOn = false;   float bleedDb = 12.0f;     // residual instrumental (side-chain)
     bool  gateOn = false;    float gateDb = 18.0f;      // voices / noises around, between phrases
     float gateThresholdOffsetDb = 0.0f;                 // + = gate closes on louder sounds
+    bool  ambOn = false;     float ambDb = 10.0f;       // background under the voice
+    bool  reverbOn = false;  float reverbDb = 6.0f;     // room echo
+    unsigned int removeMask = defaultRemoveMask();      // sound groups to remove (bit = kCategories index)
+    int   lookMode = 0;                                 // 0 = Mixage (look-ahead), 1 = Direct (low latency)
+    bool  offline = false;                              // non-realtime render: wait for the recogniser
     bool  listenRemoved = false;
     float outputDb = 0.0f;
+};
+
+constexpr double kLookAheadSeconds = 1.2;
+
+// What the recogniser heard since the list was cleared (also restored with the project).
+struct SceneReport {
+    bool  model = false;                       // the recogniser is loaded
+    float seconds = 0;                         // audio heard
+    int   count[kNumCategories] = {};          // 0.12 s steps (kPatchHopSeconds) where the group was heard
+    float best[kNumCategories] = {};           // best score
+    float lastSeconds[kNumCategories] = {};    // when it was last heard (s from the start of the list)
+    float live[kNumCategories] = {};           // now (at the output): score / threshold
+    bool  heard(int c) const { return count[c] > 0; }
 };
 
 constexpr int kProfileBands = 64;
@@ -38,6 +69,8 @@ constexpr int kProfileBands = 64;
 struct Learned {
     float humHz = 0.0f;                 // 0 = not measured
     float gateThresholdDb = -200.0f;    // -200 = not measured (follows the recording)
+    float rt60 = 0.0f;                  // room decay time (s), 0 = not measured
+    float reverbShare = 0.0f;           // share of the echo in a held note (0..1), 0 = not measured
     bool  hasProfile = false;
     float profileDb[kProfileBands] = {};// steady noise density per band
 };
@@ -55,6 +88,13 @@ public:
     void prepare(double sampleRate, int numChannels);
     void reset();                        // clears the audio buffers; keeps what was learnt
     int latencySamples() const { return latency; }
+    int latencyFor(int mode) const { return lookFor(mode) + preDelay + N + 2 * H; }
+    // the recogniser's weights (shared by all instances); before prepare
+    void setModel(std::shared_ptr<const YamnetModel> m) { scene.setModel(std::move(m)); }
+    SceneReport getScene() const;
+    void clearScene() { sceneClear.store(true); }
+    void restoreScene(const SceneReport& s);
+    float roomDecaySeconds() const { return rt60Live.load(); }
     void setParams(const Params& p) { params = p; }
     // io: numChannels buffers processed in place; side: side-chain (may be null / 0 channels)
     void process(float* const* io, int numChannels, const float* const* side, int numSide, int n);
@@ -89,6 +129,11 @@ public:
     bool bleedConverged(int c) const { return aec[c].converged(); }
 
 private:
+    int lookFor(int mode) const { return mode == 0 ? (int) std::ceil(kLookAheadSeconds * sr / H) * H : 0; }
+    void configureLook(int mode);
+    void sceneAt(long long pos, float& intrude, float& softIntrude, float& keep);
+    void trackDecay(float L, float T);
+    void publishScene();
     void processHop();
     void pollControl();
     void applyLearnedToBins();
@@ -98,6 +143,7 @@ private:
     Params params;
     double sr = 0;
     int nch = 0, H = 256, N = 1024, K = 513, P = 28, preDelay = 256, latency = 0;
+    int lookMode = 0, look = 0, preLen = 256, maxPre = 256, maxLatency = 0;
     double fps = 172.0;
     float powerScale = 1.0f;   // sum of |X|^2 over bins -> mean square
 
@@ -149,6 +195,32 @@ private:
     std::atomic<float> gateMeter { 0.0f };
     long long anaFrames = 0;
     void publish();
+
+    // look-ahead: the side-chain and the diagnostic's raw input are held back like the voice
+    std::vector<float> scDelay, anaDelay; int scDelayPos = 0, anaDelayPos = 0;
+    std::vector<float> anaMono;
+    // sound recognition
+    SoundScene scene;
+    long long inCount = 0;                       // input samples since reset (the recogniser's clock)
+    static constexpr int kPatchHist = 64;
+    PatchResult patches[kPatchHist]; int patchCount = 0, patchNext = 0;
+    int sceneRun[kNumCategories] = {};      // heard in the last 3 patches (bits, newest = 1)
+    SceneReport sceneAcc, sceneShared, scenePending;
+    mutable std::mutex sceneLock;
+    std::atomic<bool> sceneClear { false };
+    bool sceneRestore = false;
+    long long sceneSamples = 0;
+    float sceneT = -60.0f;                       // the boundary handed to the recogniser
+
+    // background under the voice
+    std::vector<float> amb; bool ambLearnt = false; int sinceLead = 0; float wAmb = 0;
+    // room echo
+    std::vector<float> revSmooth, revStore, revRing, revEst, Itot; int revR = 9, revPos = 0; float wRev = 0;
+    std::vector<float> decayL; int decayPos = -1; float decayStart = 0;
+    float rt60s[32] = {}, shares[32] = {}; int rt60n = 0, rt60next = 0;
+    std::atomic<float> rt60Live { 0.0f }, shareLive { 0.0f };
+    float levelHist[512] = {}; int levelPos = 0;     // frame levels, ~1.5 s at 48 kHz
+    bool prevLead = false;
 
     bool humIdle = true, aecRunning = false;
     float listenMix = 0.0f;

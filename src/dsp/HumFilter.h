@@ -89,6 +89,15 @@ private:
     };
 
     void update() {
+        // digital silence (the start of a take, an edit, the look-ahead filling up): the floors
+        // are learnt again once sound is back, after a short warm-up
+        bool silent = true;
+        for (int i = 0; i < nsec; ++i) silent = silent && sec[i].pw <= kSilent;
+        if (silent && nsec > 0) {
+            warm = warmLen;
+            for (auto& s : sec) { s.cur = kBig; for (double& m : s.mins) m = kBig; }
+            return;
+        }
         if (warm > 0) { --warm; return; }   // the band powers are still building up: notches in
         const bool roll = ++subPos >= subLen;
         if (roll) { subPos = 0; sub = (sub + 1) % kSubs; }

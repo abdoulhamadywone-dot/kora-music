@@ -1,7 +1,7 @@
 // Diagnostic Musique Denoise — host smoke test
 //
 // Loads the built VST3 file the way a DAW does and exercises it: scan, instantiate, stereo insert
-// with the instrumental on the side-chain, latency, transparency with nothing ticked, state
+// with the instrumental on the side-chain, latency (both modes), transparency with nothing ticked, state
 // save/restore and editor display. (The diagnostic itself, driven from the plug-in window, is
 // tested by PluginFlowTest: a host cannot look inside the plug-in's native window.)
 // Built for both 32-bit and 64-bit Windows in CI, so the 32-bit plug-in (Cubase 5) is loaded by
@@ -90,7 +90,9 @@ int main(int argc, char** argv) {
     plugin->setRateAndBufferSizeDetails(sr, block);
     plugin->prepareToPlay(sr, block);
     std::printf("  latency: %d samples\n", plugin->getLatencySamples());
-    check(plugin->getLatencySamples() > 0 && plugin->getLatencySamples() < (int) (0.1 * sr), "reports a sane latency (< 100 ms)");
+    // "Mixage" (default) holds the audio back 1.2 s so the recogniser hears each sound before it plays
+    check(plugin->getLatencySamples() >= (int) (1.2 * sr) && plugin->getLatencySamples() < (int) (1.4 * sr),
+          "Mixage mode: latency 1.2-1.4 s, reported to the host");
 
     const int numIn = plugin->getTotalNumInputChannels(), numOut = plugin->getTotalNumOutputChannels();
     check(numIn == 4 && numOut == 2, "4 inputs (voice + side-chain) and 2 outputs (got " + juce::String(numIn) + " / " + juce::String(numOut) + ")");
@@ -173,6 +175,24 @@ int main(int argc, char** argv) {
         }
     }
 
+    // "Direct" mode: low latency for recording; the host is told
+    {
+        juce::AudioProcessorParameter* mode = nullptr;
+        for (auto* prm : plugin->getParameters())
+            if (prm->getName(64) == "Mode") mode = prm;
+        check(mode != nullptr, "has the Mode parameter");
+        if (mode != nullptr) {
+            mode->setValueNotifyingHost(1.0f);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(400);
+            std::printf("  latency in Direct mode: %d samples\n", plugin->getLatencySamples());
+            check(plugin->getLatencySamples() > 0 && plugin->getLatencySamples() < (int) (0.1 * sr),
+                  "Direct mode: latency under 100 ms, reported to the host");
+            mode->setValueNotifyingHost(0.0f);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(400);
+            check(plugin->getLatencySamples() >= (int) (1.2 * sr), "back to Mixage: latency 1.2 s again");
+        }
+    }
+
     juce::MemoryBlock state;
     plugin->getStateInformation(state);
     check(state.getSize() > 100, "saves its state (" + juce::String((int) state.getSize()) + " bytes)");
@@ -185,6 +205,7 @@ int main(int argc, char** argv) {
                 inner.assign(static_cast<const char*>(mb.getData()), mb.getSize());
         }
     check(inner.find("Learned") != std::string::npos, "what was learnt is saved with the project");
+    check(inner.find("<Sounds") != std::string::npos, "the recognised sounds and their ticks are saved with the project");
     plugin->setStateInformation(state.getData(), (int) state.getSize());
     juce::MemoryBlock state2;
     plugin->getStateInformation(state2);

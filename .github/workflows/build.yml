@@ -242,7 +242,8 @@ jobs:
         run: |
           mkdir -p dist
           cd build/DiagnosticDenoise_artefacts/Release
-          tar czf "$GITHUB_WORKSPACE/dist/Diagnostic-Musique-Denoise-${{ steps.ver.outputs.version }}-Linux.tar.gz" VST3 Standalone
+          cp "$GITHUB_WORKSPACE/resources/YAMNET-LICENSE" YAMNET-LICENSE.txt
+          tar czf "$GITHUB_WORKSPACE/dist/Diagnostic-Musique-Denoise-${{ steps.ver.outputs.version }}-Linux.tar.gz" VST3 Standalone YAMNET-LICENSE.txt
 
       - uses: actions/upload-artifact@v4
         with:

@@ -30,8 +30,10 @@ void Engine::prepare(double sampleRate, int numChannels) {
     K = N / 2 + 1;
     P = (int) std::ceil(0.085 * sr / H);         // bleed path: direct sound and early reflections
     preDelay = H;
-    latency = preDelay + N + 2 * H;
     fps = sr / H;
+    maxPre = lookFor(0) + preDelay;
+    maxLatency = maxPre + N + 2 * H;
+    configureLook(params.lookMode);
     powerScale = 4.0f / ((float) N * (float) N);
 
     fft.init(N);
@@ -44,8 +46,8 @@ void Engine::prepare(double sampleRate, int numChannels) {
     }
     for (int c = 0; c < kMaxChannels; ++c) {
         Chan& C = ch[c];
-        C.pre.assign((size_t) preDelay, 0.0f);
-        C.dry.assign((size_t) latency, 0.0f);
+        C.pre.assign((size_t) maxPre, 0.0f);
+        C.dry.assign((size_t) maxLatency, 0.0f);
         C.hum.prepare(sr);
         C.mic.assign((size_t) H, 0.0f);
         C.err.assign((size_t) H, 0.0f);
@@ -61,6 +63,9 @@ void Engine::prepare(double sampleRate, int numChannels) {
     }
     refBlk.assign((size_t) H, 0.0f);
     rawMono.assign((size_t) H, 0.0f);
+    anaMono.assign((size_t) H, 0.0f);
+    scDelay.assign((size_t) std::max(1, lookFor(0)), 0.0f);
+    anaDelay.assign((size_t) std::max(1, lookFor(0)), 0.0f);
     frame.assign((size_t) N, 0.0f);
     tmp.assign((size_t) N, 0.0f);
     ybuf.assign((size_t) K, cpx());
@@ -73,6 +78,15 @@ void Engine::prepare(double sampleRate, int numChannels) {
         v->assign((size_t) K, 0.0f);
     for (auto& g : gains) g.assign((size_t) K, 1.0f);
     profileBins.assign((size_t) K, 0.0f);
+    amb.assign((size_t) K, 0.0f);
+    revEst.assign((size_t) K, 0.0f);
+    Itot.assign((size_t) K, 0.0f);
+    revR = std::max(1, (int) std::lround(0.05 * fps));          // late reverberation: after 50 ms
+    revSmooth.assign((size_t) K, 0.0f);
+    revStore.assign((size_t) K, 0.0f);
+    revRing.assign((size_t) (revR * K), 0.0f);
+    decayL.assign((size_t) std::max(8.0, 2.4 * fps), 0.0f);
+    scene.prepare(sr);
     rumbleHzCur = -1.0f;
     {
         std::lock_guard<std::mutex> lk(specLock);
@@ -108,6 +122,195 @@ void Engine::reset() {
     gateDb = 0.0f;
     holdLeft = 0;
     aecRunning = false;
+    inCount = 0;
+    std::fill(scDelay.begin(), scDelay.end(), 0.0f);
+    std::fill(anaDelay.begin(), anaDelay.end(), 0.0f);
+    scDelayPos = anaDelayPos = 0;
+    scene.reset();
+    patchCount = patchNext = 0;
+    std::fill(std::begin(sceneRun), std::end(sceneRun), 0);
+    std::fill(amb.begin(), amb.end(), 0.0f);
+    ambLearnt = false;
+    sinceLead = 0;
+    std::fill(revSmooth.begin(), revSmooth.end(), 0.0f);
+    std::fill(revStore.begin(), revStore.end(), 0.0f);
+    std::fill(revRing.begin(), revRing.end(), 0.0f);
+    revPos = 0;
+    decayPos = -1;
+    prevLead = false;
+}
+
+void Engine::configureLook(int mode) {
+    lookMode = mode == 0 ? 0 : 1;
+    look = lookFor(lookMode);
+    preLen = look + preDelay;
+    latency = preLen + N + 2 * H;
+}
+
+// ------------------------------------------------------------------ what the recogniser heard
+SceneReport Engine::getScene() const {
+    std::lock_guard<std::mutex> lk(sceneLock);
+    SceneReport r = sceneShared;
+    r.model = scene.hasModel();
+    return r;
+}
+
+void Engine::restoreScene(const SceneReport& s) {
+    std::lock_guard<std::mutex> lk(sceneLock);
+    scenePending = s;
+    sceneShared = s;
+    sceneRestore = true;
+}
+
+void Engine::publishScene() {
+    std::unique_lock<std::mutex> lk(sceneLock, std::try_to_lock);
+    if (! lk.owns_lock()) return;
+    if (sceneRestore) {
+        const float keepLive[kNumCategories] = {};
+        sceneAcc = scenePending;
+        std::copy(keepLive, keepLive + kNumCategories, sceneAcc.live);
+        sceneSamples = (long long) (sceneAcc.seconds * sr);
+        sceneRestore = false;
+    }
+    sceneAcc.seconds = (float) ((double) sceneSamples / sr);
+    sceneShared = sceneAcc;
+}
+
+// The sound groups heard around position `pos` (input samples), from the recognised patches that
+// cover it. intrude = 1: a removed group, loud, with no singing or speech anywhere near: it goes
+// even if it is as loud as the singer. keep = a group the user keeps is there.
+void Engine::sceneAt(long long pos, float& intrude, float& softIntrude, float& keep) {
+    intrude = softIntrude = keep = 0.0f;
+    static const int cough = categoryIndex("cough");
+    const unsigned int mask = params.removeMask;
+    // Two kinds of evidence, on the 0.12 s grid of 0.96 s patches:
+    //  - the noise: any patch that holds the frame (8 of them) may hear it; where in the patch
+    //    the network hears a sound is not precise, so the noise only has to be heard in a few;
+    //  - the voice: the patches centred on the frame (within +-0.18 s, the 3 nearest) hold at
+    //    least 0.48 s on both sides of it, so a frame of the voice always sits in patches that
+    //    hear plenty of the voice, even at the very start or end of a phrase: any one of them
+    //    that hears speech or singing protects the frame.
+    const long long near = (long long) (0.18 * sr);
+    float actMax[kNumCategories] = {};
+    int keepCount[kNumCategories] = {};
+    float voiceNear = 0.0f;
+    int cover = 0, centred = 0, latest = -1, strong = 0, present = 0, heard = 0;
+    for (int i = 0; i < patchCount; ++i) {
+        const PatchResult& p = patches[i];
+        if (latest < 0 || p.endSample > patches[latest].endSample) latest = i;
+        if (pos < p.startSample || pos >= p.endSample) continue;
+        ++cover;
+        const long long centre = (p.startSample + p.endSample) / 2;
+        if (centre >= pos - near && centre <= pos + near) {
+            ++centred;
+            voiceNear = std::max(voiceNear, p.voice);
+        }
+        const bool quiet = p.gapFraction >= 0.5f && p.voice < 0.5f;
+        bool isStrong = false, isPresent = false, isHeard = false;
+        for (int c = 0; c < kNumCategories; ++c) {
+            const bool eligible = kCategories[c].where == Where::Anywhere || quiet;
+            const float v = p.category[c], thr = kCategories[c].threshold;
+            if (eligible) actMax[c] = std::max(actMax[c], v);
+            if (! ((mask >> c) & 1u)) {
+                if (eligible && v >= thr) ++keepCount[c];
+                continue;
+            }
+            // a noise that is not a sound a singer can make
+            const bool noise = kCategories[c].where == Where::Anywhere || c == cough;
+            if (noise && v >= std::max(0.5f, thr)) isStrong = true;
+            if (noise && v >= thr) isPresent = true;
+            if (eligible && v >= thr) isHeard = true;
+        }
+        strong += isStrong ? 1 : 0;
+        present += isPresent ? 1 : 0;
+        heard += isHeard ? 1 : 0;
+    }
+    // display: what is heard at the output (in Direct mode, the last thing recognised)
+    const PatchResult* shown = cover > 0 ? nullptr : (latest >= 0 ? &patches[latest] : nullptr);
+    for (int c = 0; c < kNumCategories; ++c) {
+        float v = actMax[c];
+        if (shown != nullptr) {
+            const bool quiet = shown->gapFraction >= 0.5f && shown->voice < 0.5f;
+            v = (kCategories[c].where == Where::Anywhere || quiet) ? shown->category[c] : 0.0f;
+        }
+        sceneAcc.live[c] = v / kCategories[c].threshold;
+    }
+    if (cover == 0) return;
+    // a sound the user keeps, heard in 2 patches or more
+    for (int c = 0; c < kNumCategories; ++c)
+        if (keepCount[c] >= 2) keep = 1.0f;
+    if (lookMode != 0 || keep > 0.0f || centred == 0) return;     // decisions need the look-ahead
+    // As loud as the singer: a removed noise heard in 3 patches (0.36 s of steps) or more,
+    // clearly in one of them, and no speech or singing around the frame.
+    if (strong >= 1 && present >= 3 && voiceNear < 0.15f) intrude = 1.0f;
+    // Quieter than the singer (the gate checks the level): a removed sound heard in 3 patches
+    // or more, little or no speech or singing around the frame.
+    if (heard >= 3 && voiceNear < 0.3f) softIntrude = 1.0f;
+}
+// Room decay time and share of the echo, from the ends of the phrases. When the voice stops,
+// the level drops at once to the echo (the step: how much of a held note was echo), then the
+// echo dies away at the room's rate. A singer who lets a note die slowly only makes the decay
+// slower and the step smaller, so the quickest decays are kept.
+void Engine::trackDecay(float L, float T) {
+    constexpr int kHist = (int) (sizeof(levelHist) / sizeof(levelHist[0]));
+    levelHist[levelPos] = L;
+    levelPos = (levelPos + 1) % kHist;
+    auto past = [&](int i) { return levelHist[(levelPos - 1 - i + 2 * kHist) % kHist]; };   // i frames ago
+    if (prevLead && ! leadActive && L > -110.0f) {
+        // the held note: the loudest of the last 1.2 s; the decay starts where the level last
+        // was within 3 dB of it
+        const int back = std::min(kHist - 1, (int) std::lround(1.2 * fps));
+        float mx = -200.0f;
+        for (int i = 0; i <= back; ++i) mx = std::max(mx, past(i));
+        int j = 0;
+        while (j < back && past(j) < mx - 3.0f) ++j;
+        decayStart = mx;
+        decayPos = 0;
+        for (int i = j; i >= 0 && decayPos < (int) decayL.size(); --i) decayL[(size_t) decayPos++] = past(i);
+    } else if (decayPos >= 0) {
+        if (leadActive || L > decayStart + 1.0f) { decayPos = -1; prevLead = leadActive; return; }   // sung again
+        decayL[(size_t) decayPos++] = L;
+        if (decayPos >= (int) decayL.size() || L < bgDb + 4.0f || L < decayStart - 40.0f) {
+            // the slow part: from 6 dB under the note, over up to 25 dB, above the background
+            const float top = decayStart - 6.0f;
+            const float range = std::min(25.0f, top - (bgDb + 6.0f));
+            if (range >= 10.0f) {
+                double st = 0, sl = 0, stt = 0, stl = 0; int m = 0, first = -1, last = -1;
+                for (int i = 0; i < decayPos; ++i) {
+                    const float v = decayL[(size_t) i];
+                    if (v > top || v < top - range) continue;
+                    if (first < 0) first = i;
+                    last = i;
+                    const double t = i / fps;
+                    st += t; sl += v; stt += t * t; stl += t * v; ++m;
+                }
+                if (m >= 4 && last > first) {
+                    const double slope = (m * stl - st * sl) / std::max(1.0e-12, m * stt - st * st);   // dB/s
+                    if (slope < -20.0) {
+                        // the line through the slow part, back at the end of the note
+                        const double at0 = (sl - slope * st) / m;
+                        rt60s[rt60next] = (float) std::clamp(-60.0 / slope, 0.1, 3.0);
+                        shares[rt60next] = (float) std::pow(10.0, std::clamp(at0 - decayStart, -30.0, 0.0) / 10.0);
+                        rt60next = (rt60next + 1) % 32;
+                        rt60n = std::min(rt60n + 1, 32);
+                        if (rt60n >= 3) {
+                            float v[32], s[32];
+                            std::copy(rt60s, rt60s + rt60n, v);
+                            std::copy(shares, shares + rt60n, s);
+                            const int q = (int) (0.25f * (float) (rt60n - 1) + 0.5f);
+                            std::nth_element(v, v + q, v + rt60n);
+                            std::nth_element(s, s + q, s + rt60n);
+                            rt60Live.store(v[q]);
+                            shareLive.store(s[q]);
+                        }
+                    }
+                }
+            }
+            decayPos = -1;
+        }
+    }
+    (void) T;
+    prevLead = leadActive;
 }
 
 // ------------------------------------------------------------------ learnt data
@@ -173,6 +376,11 @@ void Engine::pollControl() {
         for (int c = 0; c < kMaxChannels; ++c) std::fill(ch[c].anaBuf.begin(), ch[c].anaBuf.end(), 0.0f);
         anaFrames = 0;
         report = Report();
+        sceneAcc = SceneReport();
+        sceneSamples = 0;
+        rt60n = 0;
+        rt60Live.store(0.0f);
+        shareLive.store(0.0f);
         anaRunning.store(true);
         publish();
     } else if (req == 2 && anaRunning.load()) {
@@ -181,12 +389,21 @@ void Engine::pollControl() {
     if (publishPending) publish();
 }
 
+static void addSceneFindings(Report& r, float rt60) {
+    r.rt60 = rt60;
+    r.reverbFound = r.valid && rt60 >= 0.35f;
+    r.ambUnderDb = r.leadDb - r.backgroundDb;
+    r.ambUnderFound = r.valid && (r.musicInGaps || r.ambienceFound) && r.ambUnderDb < 40.0f;
+}
+
 void Engine::finishAnalysis() {
     anaRunning.store(false);
     analyzer.compute(report);
+    addSceneFindings(report, rt60Live.load());
     if (report.valid) {
         learned.humHz = report.humFound ? report.humHz : 0.0f;
         learned.gateThresholdDb = report.gateThresholdDb;
+        if (report.rt60 > 0.0f) { learned.rt60 = report.rt60; learned.reverbShare = shareLive.load(); }
         // steady noise profile, as a density per band (independent of the FFT size)
         const float* lam = noise.estimate();
         const double binHz = sr / N;
@@ -213,6 +430,8 @@ void Engine::finishAnalysis() {
 // ------------------------------------------------------------------ audio
 void Engine::process(float* const* io, int numCh, const float* const* side, int numSide, int n) {
     if (nch == 0 || n <= 0) return;
+    if ((params.lookMode == 0 ? 0 : 1) != lookMode) { configureLook(params.lookMode); reset(); }
+    if (sceneClear.exchange(false)) { sceneAcc = SceneReport(); sceneSamples = 0; }
     pollControl();
     sideConnected = side != nullptr && numSide > 0;
     const int chs = std::min(numCh, nch);
@@ -238,14 +457,48 @@ void Engine::process(float* const* io, int numCh, const float* const* side, int 
     int done = 0;
     while (done < n) {
         const int todo = std::min(n - done, H - pos);
+        for (int i = 0; i < todo; ++i) {
+            float s = 0.0f;
+            for (int c = 0; c < chs; ++c) s += io[c][done + i];
+            s /= (float) std::max(1, chs);
+            rawMono[(size_t) i] = std::fabs(s) <= 1.0e3f ? s : 0.0f;
+        }
         if (ana) {
-            for (int i = 0; i < todo; ++i) {
-                float s = 0.0f;
-                for (int c = 0; c < chs; ++c) s += io[c][done + i];
-                s /= (float) std::max(1, chs);
-                rawMono[(size_t) i] = std::fabs(s) <= 1.0e3f ? s : 0.0f;
+            // the diagnostic relates the raw input to the processed frames: same delay
+            if (look > 0) {
+                for (int i = 0; i < todo; ++i) {
+                    anaMono[(size_t) i] = anaDelay[(size_t) anaDelayPos];
+                    anaDelay[(size_t) anaDelayPos] = rawMono[(size_t) i];
+                    if (++anaDelayPos >= look) anaDelayPos = 0;
+                }
+                analyzer.raw(anaMono.data(), todo);
+            } else {
+                analyzer.raw(rawMono.data(), todo);
             }
-            analyzer.raw(rawMono.data(), todo);
+        }
+        // the recogniser hears the input before the look-ahead delay
+        scene.push(rawMono.data(), todo, sceneT, params.offline);
+        inCount += todo;
+        sceneSamples += todo;
+        {
+            PatchResult r;
+            while (scene.pop(r)) {
+                patches[patchNext] = r;
+                patchNext = (patchNext + 1) % kPatchHist;
+                patchCount = std::min(patchCount + 1, kPatchHist);
+                const bool quiet = r.gapFraction >= 0.5f && r.voice < 0.5f;
+                for (int c = 0; c < kNumCategories; ++c) {
+                    // listed once heard in 2 of 3 patches in a row: one patch alone is often a
+                    // mistake (human sounds: in the gaps, or with no singer heard at all)
+                    const bool eligible = kCategories[c].where == Where::Anywhere || quiet || r.voice < 0.2f;
+                    const bool on = eligible && r.category[c] >= kCategories[c].threshold;
+                    sceneRun[c] = ((sceneRun[c] << 1) | (on ? 1 : 0)) & 7;
+                    if (! on || (sceneRun[c] == 1 || sceneRun[c] == 4 || sceneRun[c] == 0)) continue;
+                    ++sceneAcc.count[c];
+                    sceneAcc.best[c] = std::max(sceneAcc.best[c], r.category[c]);
+                    sceneAcc.lastSeconds[c] = (float) ((double) sceneSamples / sr);
+                }
+            }
         }
         if (sideConnected) {
             const float inv = 1.0f / (float) numSide;
@@ -254,6 +507,12 @@ void Engine::process(float* const* io, int numCh, const float* const* side, int 
                 for (int s = 0; s < numSide; ++s) r += side[s][done + i];
                 r *= inv;
                 if (! (std::fabs(r) <= 1.0e3f)) r = 0.0f;   // NaN / inf / absurd values
+                if (look > 0) {                              // held back like the voice
+                    const float d = scDelay[(size_t) scDelayPos];
+                    scDelay[(size_t) scDelayPos] = r;
+                    if (++scDelayPos >= look) scDelayPos = 0;
+                    r = d;
+                }
                 refBlk[(size_t) (pos + i)] = r;
                 refEnergy += (double) r * r;
             }
@@ -271,10 +530,10 @@ void Engine::process(float* const* io, int numCh, const float* const* side, int 
                 if (! (std::fabs(in) <= 1.0e3f)) in = 0.0f;   // NaN / inf / absurd values
                 const float dryv = C.dry[(size_t) C.dryPos];
                 C.dry[(size_t) C.dryPos] = in;
-                if (++C.dryPos == latency) C.dryPos = 0;
+                if (++C.dryPos >= latency) C.dryPos = 0;
                 float d = C.pre[(size_t) C.prePos];
                 C.pre[(size_t) C.prePos] = in;
-                if (++C.prePos == preDelay) C.prePos = 0;
+                if (++C.prePos >= preLen) C.prePos = 0;
                 if (humRun) {
                     hd = toward(hd, humTarget, humStep);
                     d = C.hum.process(d, hd);
@@ -414,12 +673,58 @@ void Engine::processHop() {
     aecLead = L > (learntT ? T : bgDb + 0.6f * std::max(leadDb - bgDb, 12.0f) + params.gateThresholdOffsetDb);
     // without an analysis the gate only acts once a clear lead/background contrast is known
     const bool gateAllowed = learntT || (leadDb - bgDb >= 15.0f && hops > (long long) (2.0 * fps));
+    sceneT = T;
+    trackDecay(L, T);
+    if (leadActive) sinceLead = 0; else ++sinceLead;
 
     // ---- steady noise
     double full = 0;
     for (int k = 1; k < K; ++k) full += Pw[(size_t) k];
     noise.update(Pw.data(), full * powerScale < 1.0e-12);   // below -120 dBFS: digital silence
     const float* lam = noise.estimate();
+
+    // ---- background between the phrases (well after the end of a phrase: not its echo)
+    if (! leadActive && L < T - 3.0f && L > -110.0f && sinceLead > (int) (0.3 * fps)) {
+        if (! ambLearnt) { std::copy(Pw.begin(), Pw.end(), amb.begin()); ambLearnt = true; }
+        else {
+            const float a = (float) (1.0 / (0.75 * fps));
+            // a sudden loud event counts for little (clipped at 4x the average, or at 4x the
+            // steady noise when the average is still lower: it starts from a single frame)
+            for (int k = 0; k < K; ++k) {
+                const float ref = std::max(amb[(size_t) k], lam[k]);
+                amb[(size_t) k] += a * (std::min(Pw[(size_t) k], 4.0f * ref + 1.0e-20f) - amb[(size_t) k]);
+            }
+        }
+    } else if (ambLearnt) {
+        const float a = (float) (1.0 / (12.0 * fps));      // long phrases: slowly back to the steady noise
+        for (int k = 0; k < K; ++k) amb[(size_t) k] += a * (lam[k] - amb[(size_t) k]);
+    }
+
+    // ---- room echo: late reverberation, after 50 ms (Lebart et al. 2001, with the share of the
+    // echo in the sound as in Habets 2009). The echo of each bin is followed as a store of energy
+    // that the voice fills and that empties at the room's rate; what is still in it 50 ms later
+    // is the late echo. A close voice fills it little: a held note is barely touched, while the
+    // tail after the phrase, which is nothing but echo, is lowered.
+    const bool measured = learned.rt60 > 0.0f || rt60Live.load() > 0.0f;
+    const float rt = learned.rt60 > 0.0f ? learned.rt60 : (rt60Live.load() > 0.0f ? rt60Live.load() : 0.4f);
+    float share = learned.rt60 > 0.0f ? learned.reverbShare : shareLive.load();
+    if (! measured || share <= 0.0f) share = 0.2f;
+    share = std::clamp(share, 0.01f, 0.95f);
+    const float delta = (float) (3.0 * std::log(10.0) / std::clamp(rt, 0.1f, 2.0f));
+    const float cR = std::exp(-2.0f * delta * (float) revR / (float) fps);
+    const float aR = std::exp(-2.0f * delta / (float) fps);                  // one hop of decay
+    const float fill = share * (1.0f - aR) / (1.0f - share * aR);            // held note: store = share x power
+    float* revOld = &revRing[(size_t) revPos * (size_t) K];
+    for (int k = 0; k < K; ++k) {
+        float& st = revSmooth[(size_t) k];
+        const float S = 0.5f * (revStore[(size_t) k] + Pw[(size_t) k]);
+        revStore[(size_t) k] = Pw[(size_t) k];
+        st = aR * st + fill * std::max(S - aR * st, 0.0f);
+        const float past = revOld[k];
+        revOld[k] = st;
+        revEst[(size_t) k] = cR * past;
+    }
+    revPos = (revPos + 1) % revR;
 
     // ---- diagnostic
     if (ana) {
@@ -463,6 +768,7 @@ void Engine::processHop() {
         ++anaFrames;
         if (anaFrames % (long long) std::max(1.0, fps / 2.0) == 0) {
             analyzer.compute(report);
+            addSceneFindings(report, rt60Live.load());
             publish();
         }
         if (anaFrames > (long long) (180.0 * fps) || analyzer.full()) finishAnalysis();
@@ -473,10 +779,14 @@ void Engine::processHop() {
     wNoise = toward(wNoise, params.noiseOn ? 1.0f : 0.0f, step);
     wBleed = toward(wBleed, (params.bleedOn && runAec) ? 1.0f : 0.0f, step);
     wRumble = toward(wRumble, params.rumbleOn ? 1.0f : 0.0f, step);
-    wGate = toward(wGate, (params.gateOn && gateAllowed) ? 1.0f : 0.0f, step);
+    wGate = toward(wGate, params.gateOn ? 1.0f : 0.0f, step);
+    wAmb = toward(wAmb, (params.ambOn && ambLearnt) ? 1.0f : 0.0f, step);
+    wRev = toward(wRev, params.reverbOn ? 1.0f : 0.0f, step);
     float* G = gains[slot].data();
     const float gN = std::pow(10.0f, -params.noiseDb / 20.0f);
     const float gB = std::pow(10.0f, -params.bleedDb / 20.0f);
+    const float gA = std::pow(10.0f, -params.ambDb / 20.0f);
+    const float gR = std::pow(10.0f, -params.reverbDb / 20.0f);
     // what the canceller leaves of the bleed, per bin: learnt in the silences, as a share of
     // the bleed it estimates
     bool learnt = false;
@@ -493,28 +803,38 @@ void Engine::processHop() {
     if (bleedW > 0.0f)
         for (int k = 0; k < K; ++k)
             Rw[(size_t) k] *= resLearnt ? std::clamp(resNum[(size_t) k] / (resDen[(size_t) k] + 1.0e-30f), 0.002f, 1.0f) : 1.0f;
-    if (wNoise <= 0.0f && bleedW <= 0.0f) {
+    if (wNoise <= 0.0f && bleedW <= 0.0f && wAmb <= 0.0f && wRev <= 0.0f) {
         for (int k = 0; k < K; ++k) { G[k] = 1.0f; prevClean[(size_t) k] = Pw[(size_t) k]; zeta[(size_t) k] = 100.0f; }
     } else {
+        // everything that is not the singer, per bin, and the floor each part may be lowered to
         for (int k = 0; k < K; ++k) {
             const float lamN = wNoise * lam[k];
             const float lamB = bleedW * Rw[(size_t) k];
-            const float I = lamN + lamB;
+            // the background learnt between the phrases, beyond the steady noise already counted
+            const float lamA = wAmb * std::max(amb[(size_t) k] - wNoise * lam[k], 0.0f);
+            const float lamR = wRev * revEst[(size_t) k];
+            const float I = lamN + lamB + lamA + lamR;
+            Itot[(size_t) k] = I;
+            tmp[(size_t) k] = I > 1.0e-30f ? (lamN * gN + lamB * gB + lamA * gA + lamR * gR) / I : 1.0f;
+        }
+        for (int k = 0; k < K; ++k) {
+            const float I = Itot[(size_t) k];
             const float Pk = Pw[(size_t) k];
             if (I < 1.0e-30f) { G[k] = 1.0f; prevClean[(size_t) k] = Pk; zeta[(size_t) k] = 100.0f; continue; }
             const float gamma = Pk / I;
             float xi = kDdAlpha * prevClean[(size_t) k] / I + (1.0f - kDdAlpha) * std::max(gamma - 1.0f, 0.0f);
             xi = std::max(xi, 1.0e-3f);
             float g = xi / (1.0f + xi);
-            const float fl = (lamN * gN + lamB * gB) / I;
+            const float fl = tmp[(size_t) k];
             g = std::max(g, fl);
             prevClean[(size_t) k] = g * g * Pk;
             // Presence of wanted sound in this bin, from the SNR smoothed over 3 bins and a few
             // frames. Where nothing but noise is present the gain sits exactly on the floor: the
             // noise keeps its natural texture, only quieter (no "musical noise" twinkles from
             // single bins that randomly stick out).
-            const float gl = Pw[(size_t) std::max(0, k - 1)] / std::max(lamN + bleedW * Rw[(size_t) std::max(0, k - 1)], 1.0e-30f);
-            const float gr = Pw[(size_t) std::min(K - 1, k + 1)] / std::max(lamN + bleedW * Rw[(size_t) std::min(K - 1, k + 1)], 1.0e-30f);
+            const int kl = std::max(0, k - 1), kr = std::min(K - 1, k + 1);
+            const float gl = Pw[(size_t) kl] / std::max(Itot[(size_t) kl], 1.0e-30f);
+            const float gr = Pw[(size_t) kr] / std::max(Itot[(size_t) kr], 1.0e-30f);
             float& z = zeta[(size_t) k];
             z = 0.6f * z + 0.4f * std::min((gl + 2.0f * gamma + gr) * 0.25f, 1.0e4f);
             const float pres = smoothstep01((z - 2.0f) / 3.0f);
@@ -538,13 +858,31 @@ void Engine::processHop() {
         const float below = T - Lmax;
         target = below <= 0.0f ? 0.0f : -params.gateDb * smoothstep01(below / 6.0f);
     }
+    // what was recognised around the frame that leaves now
+    bool recognised = false;
+    {
+        const long long centre = inCount - preLen - N / 2 - 2 * H;
+        float intrude = 0.0f, soft = 0.0f, keep = 0.0f;
+        sceneAt(centre, intrude, soft, keep);
+        // the singer's own level: what is well below it and recognised as something else is not
+        // the voice nearest the microphone
+        const float softDist = std::clamp(10.0f - params.gateThresholdOffsetDb, 3.0f, 30.0f);
+        if (params.gateOn && (intrude > 0.0f || (soft > 0.0f && Lmax < leadDb - softDist))) {
+            target = -params.gateDb;                                                   // a goat between two phrases
+            recognised = true;
+        }
+        if (keep > 0.0f) target = std::max(target, -std::min(params.gateDb, 6.0f));    // a sound the user keeps
+    }
     if (target >= gateDb) {
         gateDb = target;
         if (target > -0.5f) holdLeft = (int) (0.15 * fps);
     } else if (holdLeft > 0) {
         --holdLeft;
     } else {
-        gateDb = std::max(target, gateDb - (float) (std::max(params.gateDb, 1.0f) / (0.25 * fps)));
+        // a recognised noise is shut quickly (it starts loud and covers the change); the gentle
+        // 0.25 s fade is for the quiet sounds between the phrases
+        const double fade = recognised ? 0.04 : 0.25;
+        gateDb = std::max(target, gateDb - (float) (std::max(params.gateDb, 1.0f) / (fade * fps)));
     }
     const float gGate = 1.0f + wGate * (std::pow(10.0f, gateDb / 20.0f) - 1.0f);
     gateMeter.store(20.0f * std::log10(std::max(gGate, 1.0e-6f)));
@@ -580,6 +918,7 @@ void Engine::processHop() {
             ++specVersion;
         }
     }
+    if (hops % (long long) std::max(1.0, fps / 8.0) == 0) publishScene();
     cur = (cur + 1) % 3;
 }
 
