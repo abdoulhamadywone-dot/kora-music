@@ -1,7 +1,7 @@
-﻿; Diagnostic Musique Denoise — Windows installer (Inno Setup 6)
-; Build:  iscc /DAppVersion=1.0.0 /DPluginsDir=..\..\out\plugins /DStandaloneDir=..\..\out\standalone installer\windows\DiagnosticDenoise.iss
-;   PluginsDir must contain x64\DiagnosticDenoise.vst3 and x86\DiagnosticDenoise.vst3 (the single-file VST3 DLLs);
-;   StandaloneDir must contain "Diagnostic Musique Denoise.exe" (64-bit).
+﻿; Diagnostic Musique EQ — Windows installer (Inno Setup 6)
+; Build:  iscc /DAppVersion=1.0.0 /DPluginsDir=..\..\out\plugins /DStandaloneDir=..\..\out\standalone installer\windows\DiagnosticEQ.iss
+;   PluginsDir must contain x64\DiagnosticEQ.vst3 and x86\DiagnosticEQ.vst3 (the single-file VST3 DLLs);
+;   StandaloneDir must contain "Diagnostic Musique EQ.exe" (64-bit).
 
 #ifndef AppVersion
   #define AppVersion "1.0.0"
@@ -13,20 +13,20 @@
   #define StandaloneDir "..\..\out\standalone"
 #endif
 ; Single-file VST3 (the original VST3 layout): understood by every host, from Cubase 5 (2009) to today.
-#define PluginFile "DiagnosticDenoise.vst3"
-#define AppExe "Diagnostic Musique Denoise.exe"
+#define PluginFile "DiagnosticEQ.vst3"
+#define AppExe "Diagnostic Musique EQ.exe"
 
 [Setup]
-AppId={{C881ED89-3B54-4301-82EC-1B8E441B8A78}
-AppName=Diagnostic Musique Denoise
+AppId={{C4D018CD-7339-486C-B3A2-575C82C06879}
+AppName=Diagnostic Musique EQ
 AppVersion={#AppVersion}
-AppVerName=Diagnostic Musique Denoise {#AppVersion}
+AppVerName=Diagnostic Musique EQ {#AppVersion}
 AppPublisher=KoraVox Audio
-DefaultDirName={autopf}\KoraVox\Diagnostic Musique Denoise
-DefaultGroupName=Diagnostic Musique Denoise
+DefaultDirName={autopf}\KoraVox\Diagnostic Musique EQ
+DefaultGroupName=Diagnostic Musique EQ
 DisableProgramGroupPage=yes
 OutputDir=..\..\dist
-OutputBaseFilename=Diagnostic-Musique-Denoise-{#AppVersion}-Windows-Setup
+OutputBaseFilename=Diagnostic-Musique-EQ-{#AppVersion}-Windows-Setup
 Compression=lzma2/max
 SolidCompression=yes
 ; runs on 32-bit and 64-bit Windows; on 64-bit Windows both plugin versions are installed
@@ -40,7 +40,7 @@ CloseApplicationsFilter=*.exe,*.dll,*.vst3
 RestartApplications=no
 LicenseFile=..\..\LICENSE
 InfoBeforeFile=..\..\installer\windows\readme-install.txt
-UninstallDisplayName=Diagnostic Musique Denoise (VST3)
+UninstallDisplayName=Diagnostic Musique EQ (VST3)
 VersionInfoVersion={#AppVersion}
 
 [Languages]
@@ -62,14 +62,13 @@ Source: "{#PluginsDir}\x64\{#PluginFile}"; DestDir: "{commoncf}\VST3"; Component
 ; 32-bit VST3 -> C:\Program Files (x86)\Common Files\VST3 (scanned by 32-bit hosts, e.g. Cubase 5 32 bits)
 Source: "{#PluginsDir}\x86\{#PluginFile}"; DestDir: "{commoncf32}\VST3"; Components: vst3; Flags: ignoreversion restartreplace
 Source: "{#StandaloneDir}\{#AppExe}"; DestDir: "{app}"; Components: standalone; Check: Is64BitInstallMode; Flags: ignoreversion
-Source: "..\..\docs\GUIDE.md"; DestDir: "{app}"; DestName: "Guide Diagnostic Musique Denoise.txt"; Flags: ignoreversion
+Source: "..\..\docs\GUIDE.md"; DestDir: "{app}"; DestName: "Guide Diagnostic Musique EQ.txt"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "Licence.txt"; Flags: ignoreversion
-Source: "..\..\resources\YAMNET-LICENSE"; DestDir: "{app}"; DestName: "Licence YAMNet (reconnaissance des sons).txt"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\Diagnostic Musique Denoise"; Filename: "{app}\{#AppExe}"; Components: standalone; Check: Is64BitInstallMode
-Name: "{group}\Guide Diagnostic Musique Denoise"; Filename: "{app}\Guide Diagnostic Musique Denoise.txt"
-Name: "{group}\Désinstaller Diagnostic Musique Denoise"; Filename: "{uninstallexe}"
+Name: "{group}\Diagnostic Musique EQ"; Filename: "{app}\{#AppExe}"; Components: standalone; Check: Is64BitInstallMode
+Name: "{group}\Guide Diagnostic Musique EQ"; Filename: "{app}\Guide Diagnostic Musique EQ.txt"
+Name: "{group}\Désinstaller Diagnostic Musique EQ"; Filename: "{uninstallexe}"
 
 [Run]
-Filename: "{app}\Guide Diagnostic Musique Denoise.txt"; Description: "Lire le guide d'utilisation"; Flags: postinstall shellexec skipifsilent unchecked
+Filename: "{app}\Guide Diagnostic Musique EQ.txt"; Description: "Lire le guide d'utilisation"; Flags: postinstall shellexec skipifsilent unchecked

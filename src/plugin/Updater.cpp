@@ -1,8 +1,8 @@
-// Diagnostic Musique Denoise — update checker / downloader (GitHub Releases)
+// Diagnostic Musique EQ — update checker / downloader (GitHub Releases)
 //
 // Only one request is made: the public list of releases of the GitHub repository. That
-// repository also publishes KoraVox, so only releases tagged "denoise-v<version>" whose
-// installer is named "Diagnostic-Musique-Denoise-..." are considered. No personal data is
+// repository also publishes KoraVox, so only releases tagged "eq-v<version>" whose
+// installer is named "Diagnostic-Musique-EQ-..." are considered. No personal data is
 // sent. The answer is cached for one hour so opening the plugin window many times does not
 // hit the network every time.
 #include "Updater.h"
@@ -14,15 +14,15 @@
 #define DMD_UPDATE_REPO "abdoulhamadywone-dot/kora-music"
 #endif
 #ifndef DMD_UPDATE_TAG_PREFIX
-#define DMD_UPDATE_TAG_PREFIX "denoise-v"
+#define DMD_UPDATE_TAG_PREFIX "eq-v"
 #endif
 
 static const char* kApiUrl = "https://api.github.com/repos/" DMD_UPDATE_REPO "/releases?per_page=30";
 static const char* kReleasesPage = "https://github.com/" DMD_UPDATE_REPO "/releases";
-static const char* kAssetPrefix = "Diagnostic-Musique-Denoise-";
+static const char* kAssetPrefix = "Diagnostic-Musique-EQ-";
 static const juce::int64 kCacheMs = 60 * 60 * 1000; // 1 hour
 
-Updater::Updater() : juce::Thread("Diagnostic Denoise updater") {}
+Updater::Updater() : juce::Thread("Diagnostic EQ updater") {}
 
 Updater::~Updater() { stopThread(15000); }
 
@@ -64,7 +64,7 @@ std::unique_ptr<juce::PropertiesFile> Updater::openSettings() {
     juce::PropertiesFile::Options o;
     o.applicationName = "settings";
     o.filenameSuffix = ".xml";
-    o.folderName = "Diagnostic Musique Denoise";
+    o.folderName = "Diagnostic Musique EQ";
     o.osxLibrarySubFolder = "Application Support";
     o.storageFormat = juce::PropertiesFile::storeAsXML;
     return std::make_unique<juce::PropertiesFile>(o);
@@ -163,12 +163,12 @@ void Updater::doCheck(bool force) {
     juce::String json;
 
     if (!force && now - settings->getValue("lastCheckMs", "0").getLargeIntValue() < kCacheMs)
-        json = settings->getValue("lastDenoiseRelease");
+        json = settings->getValue("lastEqRelease");
 
     if (json.isEmpty()) {
         int status = 0;
         auto opts = juce::URL::InputStreamOptions(juce::URL::ParameterHandling::inAddress)
-                        .withExtraHeaders("User-Agent: DiagnosticDenoise-Updater/" DMD_VERSION "\r\nAccept: application/vnd.github+json")
+                        .withExtraHeaders("User-Agent: DiagnosticEQ-Updater/" DMD_VERSION "\r\nAccept: application/vnd.github+json")
                         .withConnectionTimeoutMs(8000)
                         .withStatusCode(&status)
                         .withNumRedirectsToFollow(5);
@@ -186,7 +186,7 @@ void Updater::doCheck(bool force) {
         const juce::var chosen = pickRelease(juce::JSON::parse(listJson));
         json = chosen.isVoid() ? juce::String("{}") : juce::JSON::toString(chosen, true);
         settings->setValue("lastCheckMs", juce::String(now));
-        settings->setValue("lastDenoiseRelease", json);
+        settings->setValue("lastEqRelease", json);
         settings->saveIfNeeded();
     }
 
@@ -227,16 +227,16 @@ void Updater::doCheck(bool force) {
 
 void Updater::doDownload() {
     Info i = getInfo();
-    auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("DiagnosticDenoise-update");
+    auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("DiagnosticEQ-update");
     dir.createDirectory();
-    auto target = dir.getChildFile(i.assetName.isNotEmpty() ? i.assetName : "DiagnosticDenoise-update.bin");
+    auto target = dir.getChildFile(i.assetName.isNotEmpty() ? i.assetName : "DiagnosticEQ-update.bin");
     auto partial = target.withFileExtension(target.getFileExtension() + ".part");
     partial.deleteFile();
 
     int status = 0;
     juce::StringPairArray headers;
     auto opts = juce::URL::InputStreamOptions(juce::URL::ParameterHandling::inAddress)
-                    .withExtraHeaders("User-Agent: DiagnosticDenoise-Updater/" DMD_VERSION)
+                    .withExtraHeaders("User-Agent: DiagnosticEQ-Updater/" DMD_VERSION)
                     .withConnectionTimeoutMs(15000)
                     .withStatusCode(&status)
                     .withResponseHeaders(&headers)

@@ -1,19 +1,12 @@
-// Diagnostic Musique Denoise — host smoke test
-//
-// Loads the built VST3 file the way a DAW does and exercises it: scan, instantiate, stereo insert
-// with the instrumental on the side-chain, latency (both modes), transparency with nothing ticked, state
-// save/restore and editor display. (The diagnostic itself, driven from the plug-in window, is
-// tested by PluginFlowTest: a host cannot look inside the plug-in's native window.)
-// Built for both 32-bit and 64-bit Windows in CI, so the 32-bit plug-in (Cubase 5) is loaded by
-// a real 32-bit host before every release.
-//
-// Usage: dmd_hosttest <path to .vst3 file or bundle> [--no-editor]
+// Diagnostic Musique EQ — loads the built VST3 like a DAW: scan, instantiate, mono and stereo layouts,
+// zero latency, transparency with every band off, a band measured through the host's parameters,
+// state saved and restored, editor shown.
+// Usage: eq_hosttest <path to .vst3 file or bundle> [--no-editor]
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include "HostSession.h"
 #include <string>
 #if JUCE_LINUX
  #include <dlfcn.h>
@@ -36,21 +29,38 @@ static void check(bool ok, const juce::String& what) {
     std::printf("  %s %s\n", ok ? "ok:  " : "FAIL:", what.toRawUTF8());
     if (! ok) {
         ++failures;
-        if (std::getenv("GITHUB_ACTIONS") != nullptr)
-            std::printf("::error title=Host test::%s\n", what.toRawUTF8());
+        if (std::getenv("GITHUB_ACTIONS") != nullptr) std::printf("::error title=Host test::%s\n", what.toRawUTF8());
     }
-    std::fflush(stdout);
+}
+
+static juce::AudioProcessorParameter* param(juce::AudioPluginInstance& p, const juce::String& name) {
+    for (auto* prm : p.getParameters()) if (prm->getName(128) == name) return prm;
+    return nullptr;
+}
+
+static double runSine(juce::AudioPluginInstance& p, double hz, double sr, int block, double& inDb) {
+    juce::AudioBuffer<float> buf(2, block);
+    juce::MidiBuffer midi;
+    double sIn = 0, sOut = 0;
+    long long n = 0;
+    for (int b = 0; b < 200; ++b) {
+        for (int i = 0; i < block; ++i) {
+            const float v = (float) (0.25 * std::sin(2.0 * juce::MathConstants<double>::pi * hz * (double) n++ / sr));
+            buf.setSample(0, i, v); buf.setSample(1, i, v);
+            if (b >= 100) sIn += (double) v * v;
+        }
+        p.processBlock(buf, midi);
+        if (b >= 100) for (int i = 0; i < block; ++i) sOut += (double) buf.getSample(0, i) * buf.getSample(0, i);
+    }
+    inDb = 10.0 * std::log10(sIn + 1e-30);
+    return 10.0 * std::log10(sOut + 1e-30);
 }
 
 int main(int argc, char** argv) {
-    if (argc < 2) {
-        std::printf("usage: dmd_hosttest <plugin.vst3> [--no-editor]\n");
-        return 2;
-    }
+    if (argc < 2) { std::printf("usage: eq_hosttest <plugin.vst3> [--no-editor]\n"); return 2; }
     const juce::String path = juce::String::fromUTF8(argv[1]);
     const bool withEditor = ! (argc > 2 && juce::String(argv[2]) == "--no-editor");
-
-    juce::ScopedJuceInitialiser_GUI juceInit;
+    juce::ScopedJuceInitialiser_GUI gui;
 #if JUCE_LINUX
     installTolerantXErrorHandler();
 #endif
@@ -61,13 +71,12 @@ int main(int argc, char** argv) {
     format.findAllTypesForFile(types, path);
     check(types.size() == 1, "scan finds exactly one plugin (found " + juce::String(types.size()) + ")");
     if (types.isEmpty()) return 1;
-
     const auto& desc = *types[0];
     std::printf("  plugin: %s by %s, category %s, version %s\n", desc.name.toRawUTF8(),
                 desc.manufacturerName.toRawUTF8(), desc.category.toRawUTF8(), desc.version.toRawUTF8());
-    check(desc.name == "Diagnostic Musique Denoise", "plugin name");
+    check(desc.name == "Diagnostic Musique EQ", "plugin name");
     check(desc.manufacturerName == "KoraVox Audio", "vendor name");
-    check(! desc.isInstrument, "registered as an effect (insert), not an instrument");
+    check(! desc.isInstrument, "registered as an effect (insert)");
 
     constexpr double sr = 48000.0;
     constexpr int block = 512;
@@ -76,74 +85,43 @@ int main(int argc, char** argv) {
     check(plugin != nullptr, "instantiate" + (error.isNotEmpty() ? " (" + error + ")" : juce::String()));
     if (plugin == nullptr) return 1;
 
-    check(plugin->getBusCount(true) == 2, "has a side-chain input (input buses: " + juce::String(plugin->getBusCount(true)) + ")");
     auto layout = plugin->getBusesLayout();
-    auto monoLayout = layout;
-    monoLayout.inputBuses.getReference(0) = juce::AudioChannelSet::mono();
-    monoLayout.outputBuses.getReference(0) = juce::AudioChannelSet::mono();
-    check(plugin->checkBusesLayoutSupported(monoLayout), "accepts mono in / mono out (mono vocal track)");
+    auto mono = layout;
+    mono.inputBuses.getReference(0) = juce::AudioChannelSet::mono();
+    mono.outputBuses.getReference(0) = juce::AudioChannelSet::mono();
+    check(plugin->checkBusesLayoutSupported(mono), "accepts mono in / mono out");
     layout.inputBuses.getReference(0) = juce::AudioChannelSet::stereo();
     layout.outputBuses.getReference(0) = juce::AudioChannelSet::stereo();
-    if (layout.inputBuses.size() > 1) layout.inputBuses.getReference(1) = juce::AudioChannelSet::stereo();
-    check(plugin->setBusesLayout(layout), "accepts stereo in / out with the stereo side-chain enabled");
-
+    check(plugin->setBusesLayout(layout), "accepts stereo in / out");
     plugin->setRateAndBufferSizeDetails(sr, block);
     plugin->prepareToPlay(sr, block);
-    std::printf("  latency: %d samples\n", plugin->getLatencySamples());
-    // "Mixage" (default) holds the audio back 1.2 s so the recogniser hears each sound before it plays
-    check(plugin->getLatencySamples() >= (int) (1.2 * sr) && plugin->getLatencySamples() < (int) (1.4 * sr),
-          "Mixage mode: latency 1.2-1.4 s, reported to the host");
+    check(plugin->getLatencySamples() == 0, "no latency (" + juce::String(plugin->getLatencySamples()) + " samples)");
 
-    const int numIn = plugin->getTotalNumInputChannels(), numOut = plugin->getTotalNumOutputChannels();
-    check(numIn == 4 && numOut == 2, "4 inputs (voice + side-chain) and 2 outputs (got " + juce::String(numIn) + " / " + juce::String(numOut) + ")");
-    juce::AudioBuffer<float> buffer(juce::jmax(numIn, numOut), block);
-    juce::MidiBuffer midi;
-    Session session(sr);
-    bool finite = true;
-    // energies of input and output in the silences between phrases (output compared at the
-    // same moment of the take: delayed by the latency)
-    const int lat = plugin->getLatencySamples();
-    std::vector<float> inHist((size_t) lat + 1, 0.0f);
-    std::vector<uint8_t> singHist((size_t) lat + 1, 1);
-    size_t hpos = 0;
-    double gapIn = 0, gapOut = 0, phraseIn = 0, phraseOut = 0;
-    auto play = [&](double seconds, bool measure) {
-        gapIn = gapOut = phraseIn = phraseOut = 0;
-        const int blocks = (int) (seconds * sr / block);
-        for (int b = 0; b < blocks; ++b) {
-            float* mic[2] = { buffer.getWritePointer(0), buffer.getWritePointer(1) };
-            std::vector<float> micCopy((size_t) block);
-            std::vector<uint8_t> sing((size_t) block);
-            for (int i = 0; i < block; ++i) {
-                float m, s;
-                sing[(size_t) i] = session.singing();
-                session.next(m, s);
-                mic[0][i] = mic[1][i] = m;
-                micCopy[(size_t) i] = m;
-                for (int c = 2; c < numIn; ++c) buffer.setSample(c, i, s);
-            }
-            plugin->processBlock(buffer, midi);
-            for (int i = 0; i < block; ++i) {
-                const float o = buffer.getSample(0, i);
-                if (! std::isfinite(o) || ! std::isfinite(buffer.getSample(1, i))) finite = false;
-                // the input that this output sample corresponds to
-                inHist[hpos] = micCopy[(size_t) i];
-                singHist[hpos] = sing[(size_t) i];
-                const size_t old = (hpos + 1) % inHist.size();
-                hpos = old;
-                if (! measure) continue;
-                const float x = inHist[old];
-                if (singHist[old]) { phraseIn += (double) x * x; phraseOut += (double) o * o; }
-                else { gapIn += (double) x * x; gapOut += (double) o * o; }
-            }
-        }
-    };
+    double inDb = 0;
+    double outDb = runSine(*plugin, 1000, sr, block, inDb);
+    check(std::abs(outDb - inDb) < 0.001, "every band off: level unchanged (" + juce::String(outDb - inDb, 4) + " dB)");
 
-    // 1) nothing ticked: the plug-in is transparent
-    play(3.0, true);
-    check(finite, "output has no NaN/Inf");
-    const double transp = 10.0 * std::log10((phraseOut + 1e-20) / (phraseIn + 1e-20));
-    check(std::abs(transp) < 0.1, "nothing ticked: level unchanged (" + juce::String(transp, 2) + " dB)");
+    auto* on = param(*plugin, "Bande 3 active");
+    auto* fq = param(*plugin, juce::String::fromUTF8("Bande 3 fréquence"));
+    auto* gn = param(*plugin, "Bande 3 gain");
+    check(on != nullptr && fq != nullptr && gn != nullptr, "band parameters are visible to the host");
+    if (on != nullptr && fq != nullptr && gn != nullptr) {
+        // 1 kHz on the log range 10 Hz .. 30 kHz, +6 dB on -30 .. +30
+        fq->setValueNotifyingHost((float) (std::log(1000.0 / 10.0) / std::log(3000.0)));
+        gn->setValueNotifyingHost((6.0f + 30.0f) / 60.0f);
+        on->setValueNotifyingHost(1.0f);
+        std::printf("  band 3: %s, %s\n", fq->getCurrentValueAsText().toRawUTF8(), gn->getCurrentValueAsText().toRawUTF8());
+        outDb = runSine(*plugin, 1000, sr, block, inDb);
+        check(std::abs(outDb - inDb - 6.0) < 0.15, "band 3 at +6 dB measured through the host: " + juce::String(outDb - inDb, 2) + " dB");
+
+        juce::MemoryBlock state;
+        plugin->getStateInformation(state);
+        std::printf("  state: %d bytes\n", (int) state.getSize());
+        gn->setValueNotifyingHost(0.5f);
+        plugin->setStateInformation(state.getData(), (int) state.getSize());
+        check(std::abs(gn->getValue() - (36.0f / 60.0f)) < 0.001f, "state restored (gain back to +6 dB)");
+    }
+
 
     if (withEditor) {
         check(plugin->hasEditor(), "has an editor");
@@ -152,15 +130,15 @@ int main(int argc, char** argv) {
         if (editor != nullptr) {
             std::printf("  editor size: %d x %d\n", editor->getWidth(), editor->getHeight());
             check(editor->getWidth() >= 500 && editor->getHeight() >= 340, "editor has a usable size");
-            juce::DocumentWindow window("Diagnostic Denoise host test", juce::Colours::black, juce::DocumentWindow::closeButton);
+            juce::DocumentWindow window("Diagnostic EQ host test", juce::Colours::black, juce::DocumentWindow::closeButton);
             window.setUsingNativeTitleBar(true);
             window.setContentNonOwned(editor.get(), true);
             window.setVisible(true);
             juce::MessageManager::getInstance()->runDispatchLoopUntil(800);
             check(editor->isShowing(), "editor is displayed");
 
-            // optional screenshot for visual checks: DMD_SNAPSHOT=/path/to/file.png
-            if (auto* snap = std::getenv("DMD_SNAPSHOT")) {
+            // optional screenshot for visual checks: EQ_SNAPSHOT=/path/to/file.png
+            if (auto* snap = std::getenv("EQ_SNAPSHOT")) {
                 juce::MessageManager::getInstance()->runDispatchLoopUntil(300);
                 auto img = editor->createComponentSnapshot(editor->getLocalBounds(), true, 1.0f);
                 juce::File f(juce::String::fromUTF8(snap));
@@ -174,43 +152,6 @@ int main(int argc, char** argv) {
             editor.reset();
         }
     }
-
-    // "Direct" mode: low latency for recording; the host is told
-    {
-        juce::AudioProcessorParameter* mode = nullptr;
-        for (auto* prm : plugin->getParameters())
-            if (prm->getName(64) == "Mode") mode = prm;
-        check(mode != nullptr, "has the Mode parameter");
-        if (mode != nullptr) {
-            mode->setValueNotifyingHost(1.0f);
-            juce::MessageManager::getInstance()->runDispatchLoopUntil(400);
-            std::printf("  latency in Direct mode: %d samples\n", plugin->getLatencySamples());
-            check(plugin->getLatencySamples() > 0 && plugin->getLatencySamples() < (int) (0.1 * sr),
-                  "Direct mode: latency under 100 ms, reported to the host");
-            mode->setValueNotifyingHost(0.0f);
-            juce::MessageManager::getInstance()->runDispatchLoopUntil(400);
-            check(plugin->getLatencySamples() >= (int) (1.2 * sr), "back to Mixage: latency 1.2 s again");
-        }
-    }
-
-    juce::MemoryBlock state;
-    plugin->getStateInformation(state);
-    check(state.getSize() > 100, "saves its state (" + juce::String((int) state.getSize()) + " bytes)");
-    // a VST3 host stores the plug-in's own data base64-encoded in <IComponent>
-    std::string inner;
-    if (auto xml = juce::AudioProcessor::getXmlFromBinary(state.getData(), (int) state.getSize()))
-        if (auto* comp = xml->getChildByName("IComponent")) {
-            juce::MemoryBlock mb;
-            if (mb.fromBase64Encoding(comp->getAllSubText().trim()))
-                inner.assign(static_cast<const char*>(mb.getData()), mb.getSize());
-        }
-    check(inner.find("Learned") != std::string::npos, "what was learnt is saved with the project");
-    check(inner.find("<Sounds") != std::string::npos, "the recognised sounds and their ticks are saved with the project");
-    plugin->setStateInformation(state.getData(), (int) state.getSize());
-    juce::MemoryBlock state2;
-    plugin->getStateInformation(state2);
-    check(state2.getSize() > 100, "restores its state");
-
     plugin->releaseResources();
     plugin.reset();
     std::printf(failures == 0 ? "HOST TEST PASSED\n" : "HOST TEST FAILED (%d)\n", failures);

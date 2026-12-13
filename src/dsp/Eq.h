@@ -56,7 +56,7 @@ double bandDb(const Biquad* s, int n, double fs, double hz);
 // The level change the auto gain applies for this set of bands (dB)
 float autoGainFor(const Params& p, double fs);
 // Does the band move with the signal?
-inline bool isDynamic(const BandParams& b) { return b.on && b.dynRange != 0.0f && (b.type == Bell || b.type == LowShelf || b.type == HighShelf); }
+inline bool isDynamic(const BandParams& b) { return b.on && (b.dynRange > 0.001f || b.dynRange < -0.001f) && (b.type == Bell || b.type == LowShelf || b.type == HighShelf); }
 
 class Equalizer {
 public:

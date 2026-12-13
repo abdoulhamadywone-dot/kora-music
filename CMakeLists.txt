@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(DiagnosticMusiqueDenoise VERSION 1.1.0 LANGUAGES C CXX)
+project(DiagnosticMusiqueEQ VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,47 +17,28 @@ if (MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
-option(DMD_BUILD_PLUGIN "Build the JUCE plugin" ON)
-option(DMD_BUILD_TESTS "Build the offline DSP tests" ON)
-option(DMD_BUILD_HOSTTEST "Build the VST3 host smoke test (loads the built plugin like a DAW)" OFF)
+option(DEQ_BUILD_PLUGIN "Build the JUCE plugin" ON)
+option(DEQ_BUILD_TESTS "Build the engine tests" ON)
+option(DEQ_BUILD_HOSTTEST "Build the VST3 host smoke test (loads the built plugin like a DAW)" OFF)
 
-# ------------------------------------------------------------------ DSP core (pure C++)
-add_library(dmd_dsp STATIC
-    src/dsp/Fft.cpp
-    src/dsp/BleedCanceller.cpp
-    src/dsp/NoiseTracker.cpp
-    src/dsp/Analyzer.cpp
-    src/dsp/SoundClassifier.cpp
-    src/dsp/Engine.cpp)
-target_include_directories(dmd_dsp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp)
-find_package(Threads REQUIRED)
-target_link_libraries(dmd_dsp PUBLIC Threads::Threads)
+# ------------------------------------------------------------------ engine (pure C++)
+add_library(deq_dsp STATIC src/dsp/Eq.cpp src/dsp/Fft.cpp)
+target_include_directories(deq_dsp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp)
 if (MSVC)
-    target_compile_options(dmd_dsp PRIVATE /O2 /fp:precise)
+    target_compile_options(deq_dsp PRIVATE /O2 /fp:precise)
 else()
-    target_compile_options(dmd_dsp PRIVATE -O3)
+    target_compile_options(deq_dsp PRIVATE -O3)
 endif()
 
-if (DMD_BUILD_TESTS)
-    add_executable(dmd_tests tests/DenoiseTest.cpp)
+if (DEQ_BUILD_TESTS)
+    add_executable(eq_tests tests/EqTest.cpp)
+    target_link_libraries(eq_tests PRIVATE deq_dsp)
     enable_testing()
-    add_test(NAME dmd_dsp_tests COMMAND dmd_tests ${CMAKE_BINARY_DIR})
-    target_link_libraries(dmd_tests PRIVATE dmd_dsp)
-    if (NOT MSVC)
-        target_compile_options(dmd_tests PRIVATE -O2)
-    endif()
-    # developer tool: process a real recording, e.g. dmd_render voice.wav out.wav noise=12 gate=18
-    add_executable(dmd_render tests/RenderFile.cpp)
-    target_link_libraries(dmd_render PRIVATE dmd_dsp)
-    # developer tool: list the sounds recognised in a recording
-    add_executable(dmd_classify tests/ClassifyFile.cpp)
-    target_link_libraries(dmd_classify PRIVATE dmd_dsp)
-    target_compile_definitions(dmd_tests PRIVATE DMD_MODEL_FILE="${CMAKE_CURRENT_SOURCE_DIR}/resources/yamnet-int8.bin")
-    target_compile_definitions(dmd_render PRIVATE DMD_MODEL_FILE="${CMAKE_CURRENT_SOURCE_DIR}/resources/yamnet-int8.bin")
+    add_test(NAME eq_tests COMMAND eq_tests)
 endif()
 
-# ------------------------------------------------------------------ Plugin
-if (DMD_BUILD_PLUGIN)
+# ------------------------------------------------------------------ plugin
+if (DEQ_BUILD_PLUGIN)
     include(FetchContent)
     set(FETCHCONTENT_QUIET OFF)
     FetchContent_Declare(JUCE
@@ -66,32 +47,26 @@ if (DMD_BUILD_PLUGIN)
         GIT_SHALLOW ON)
     FetchContent_MakeAvailable(JUCE)
 
-    set(DMD_FORMATS VST3 Standalone)
+    set(DEQ_FORMATS VST3 Standalone)
     if (APPLE)
-        list(APPEND DMD_FORMATS AU)
+        list(APPEND DEQ_FORMATS AU)
     endif()
 
     # Version the plugin reports to the updater. Override only to test the update flow locally.
-    if(DEFINED DMD_TEST_VERSION)
-        set(DMD_REPORTED_VERSION "${DMD_TEST_VERSION}")
+    if(DEFINED DEQ_TEST_VERSION)
+        set(DEQ_REPORTED_VERSION "${DEQ_TEST_VERSION}")
     else()
-        set(DMD_REPORTED_VERSION "${PROJECT_VERSION}")
+        set(DEQ_REPORTED_VERSION "${PROJECT_VERSION}")
     endif()
 
-    # the sound recogniser's weights (YAMNet, Apache 2.0) are built into the plug-in: it works
-    # without internet and in offline renders
-    juce_add_binary_data(dmd_model_data HEADER_NAME DmdModelData.h NAMESPACE DmdModelData
-        SOURCES resources/yamnet-int8.bin)
-    set_target_properties(dmd_model_data PROPERTIES POSITION_INDEPENDENT_CODE ON)
-
-    juce_add_plugin(DiagnosticDenoise
-        PRODUCT_NAME "Diagnostic Musique Denoise"
+    juce_add_plugin(DiagnosticEQ
+        PRODUCT_NAME "Diagnostic Musique EQ"
         COMPANY_NAME "KoraVox Audio"
         COMPANY_WEBSITE "https://github.com"
-        BUNDLE_ID "com.koravox.diagnosticdenoise"
+        BUNDLE_ID "com.koravox.diagnosticeq"
         PLUGIN_MANUFACTURER_CODE Krvx
-        PLUGIN_CODE Dmdn
-        FORMATS ${DMD_FORMATS}
+        PLUGIN_CODE Dmeq
+        FORMATS ${DEQ_FORMATS}
         IS_SYNTH FALSE
         NEEDS_MIDI_INPUT FALSE
         NEEDS_MIDI_OUTPUT FALSE
@@ -99,65 +74,59 @@ if (DMD_BUILD_PLUGIN)
         IS_MIDI_EFFECT FALSE
         EDITOR_WANTS_KEYBOARD_FOCUS FALSE
         COPY_PLUGIN_AFTER_BUILD FALSE
-        VST3_CATEGORIES Fx Restoration
+        VST3_CATEGORIES Fx EQ
         AU_MAIN_TYPE kAudioUnitType_Effect
-        DESCRIPTION "Vocal clean-up: analyses a recording, recognises the sounds around the voice and removes what you tick")
+        DESCRIPTION "Parametric equaliser: 8 analog-matched bands, dynamic bands, mid/side, analyser")
 
-    target_sources(DiagnosticDenoise PRIVATE
+    target_sources(DiagnosticEQ PRIVATE
         src/plugin/PluginProcessor.cpp
         src/plugin/PluginEditor.cpp
         src/plugin/Updater.cpp)
 
-    target_compile_definitions(DiagnosticDenoise PUBLIC
+    # the updater code is shared with Denoise: its DMD_* names are kept
+    target_compile_definitions(DiagnosticEQ PUBLIC
         JUCE_WEB_BROWSER=0
         JUCE_VST3_CAN_REPLACE_VST2=0
         JUCE_DISPLAY_SPLASH_SCREEN=0
-        DMD_VERSION="${DMD_REPORTED_VERSION}"
+        DMD_VERSION="${DEQ_REPORTED_VERSION}"
         DMD_UPDATE_REPO="abdoulhamadywone-dot/kora-music"
-        DMD_UPDATE_TAG_PREFIX="denoise-v")
-
-    if (DMD_BUILD_HOSTTEST)
-        juce_add_console_app(dmd_hosttest PRODUCT_NAME "Diagnostic Denoise Host Test")
-        target_sources(dmd_hosttest PRIVATE tests/HostSmokeTest.cpp)
-        target_compile_definitions(dmd_hosttest PRIVATE
-            JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1)
-        target_link_libraries(dmd_hosttest PRIVATE
-            juce::juce_audio_processors juce::juce_gui_basics juce::juce_recommended_config_flags ${CMAKE_DL_LIBS})
-
-        # the diagnostic driven from the plug-in window (processor + editor built in)
-        juce_add_console_app(dmd_flowtest PRODUCT_NAME "Diagnostic Denoise Flow Test")
-        target_sources(dmd_flowtest PRIVATE
-            tests/PluginFlowTest.cpp
-            src/plugin/PluginProcessor.cpp
-            src/plugin/PluginEditor.cpp
-            src/plugin/Updater.cpp)
-        target_compile_definitions(dmd_flowtest PRIVATE
-            JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1
-            DMD_VERSION="${DMD_REPORTED_VERSION}"
-            DMD_UPDATE_REPO="abdoulhamadywone-dot/kora-music"
-            DMD_UPDATE_TAG_PREFIX="denoise-v"
-            DMD_UPDATE_NO_AUTOCHECK=1)
-        if (MSVC)
-            target_compile_options(dmd_flowtest PRIVATE /utf-8)
-        endif()
-        target_link_libraries(dmd_flowtest PRIVATE
-            dmd_dsp dmd_model_data juce::juce_audio_utils juce::juce_cryptography juce::juce_recommended_config_flags ${CMAKE_DL_LIBS})
-    endif()
+        DMD_UPDATE_TAG_PREFIX="eq-v")
 
     if (MSVC)
-        target_compile_options(DiagnosticDenoise PRIVATE /utf-8)
+        target_compile_options(DiagnosticEQ PRIVATE /utf-8)
     else()
-        target_compile_options(DiagnosticDenoise PRIVATE -Wno-float-equal)
+        target_compile_options(DiagnosticEQ PRIVATE -Wno-float-equal)
     endif()
 
-    target_link_libraries(DiagnosticDenoise
+    target_link_libraries(DiagnosticEQ
         PRIVATE
-            dmd_dsp
-            dmd_model_data
+            deq_dsp
             juce::juce_audio_utils
             juce::juce_cryptography
         PUBLIC
             juce::juce_recommended_config_flags
             juce::juce_recommended_lto_flags
             juce::juce_recommended_warning_flags)
+
+    if (DEQ_BUILD_HOSTTEST)
+        juce_add_console_app(eq_hosttest PRODUCT_NAME "Diagnostic EQ Host Test")
+        target_sources(eq_hosttest PRIVATE tests/HostSmokeTest.cpp)
+        target_compile_definitions(eq_hosttest PRIVATE
+            JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1)
+        if (MSVC)
+            target_compile_options(eq_hosttest PRIVATE /utf-8)
+        endif()
+        target_link_libraries(eq_hosttest PRIVATE
+            juce::juce_audio_processors juce::juce_gui_basics juce::juce_recommended_config_flags ${CMAKE_DL_LIBS})
+
+        # the editor opened in-process, for a picture of the window
+        juce_add_console_app(eq_uitest PRODUCT_NAME "Diagnostic EQ UI Test")
+        target_sources(eq_uitest PRIVATE tests/UiSnapshot.cpp src/plugin/PluginProcessor.cpp src/plugin/PluginEditor.cpp src/plugin/Updater.cpp)
+        target_compile_definitions(eq_uitest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1
+            DMD_VERSION="${DEQ_REPORTED_VERSION}" DMD_UPDATE_REPO="abdoulhamadywone-dot/kora-music" DMD_UPDATE_TAG_PREFIX="eq-v" DMD_UPDATE_NO_AUTOCHECK=1)
+        if (MSVC)
+            target_compile_options(eq_uitest PRIVATE /utf-8)
+        endif()
+        target_link_libraries(eq_uitest PRIVATE deq_dsp juce::juce_audio_utils juce::juce_cryptography juce::juce_recommended_config_flags ${CMAKE_DL_LIBS})
+    endif()
 endif()
