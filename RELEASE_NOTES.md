@@ -1,3 +1,11 @@
+## Nouveautés de la version 1.5.0
+- **Nouveaux potentiomètres 3D** en relief, usinés et crantés, avec un anneau ambré lumineux qui suit la valeur :
+  les mêmes que sur les autres plugins Diagnostic Music (Khus) — CELLAL, MBAAWKA et YO WELL.
+- Toujours signé **Made By Diagnostic Music (Khus)** sous le logo.
+- Le plugin fonctionne entièrement **hors ligne** ; seule la recherche de mise à jour utilise Internet, et
+  l'installeur téléchargé est vérifié (SHA-256) avant d'être lancé.
+- Le son, les presets et vos projets ne changent pas.
+
 ## Nouveautés de la version 1.4.0
 - **Nouvelle interface au rendu réaliste** : métal brossé, potentiomètres crantés avec anneau doré, interrupteurs
   métalliques, vis, et une bande de motifs géométriques sous l'en-tête.
