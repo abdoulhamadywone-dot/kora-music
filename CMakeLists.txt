@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(KoraVox VERSION 1.5.0 LANGUAGES C CXX)
+project(KoraVox VERSION 2.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -51,7 +51,15 @@ if (KORAVOX_BUILD_PLUGIN)
         GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
         GIT_TAG 8.0.4
         GIT_SHALLOW ON)
-    FetchContent_MakeAvailable(JUCE)
+    # JUCE is fetched, then patched (right-to-left text crash of JUCE 8.0.4, see cmake/PatchJuce.cmake),
+    # then added. FETCHCONTENT_SOURCE_DIR_JUCE=<folder> uses a local copy instead of downloading.
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/PatchJuce.cmake)
+    FetchContent_GetProperties(JUCE)
+    if (NOT juce_POPULATED)
+        FetchContent_Populate(JUCE)
+    endif()
+    dm_patch_juce("${juce_SOURCE_DIR}")
+    add_subdirectory("${juce_SOURCE_DIR}" "${juce_BINARY_DIR}")
 
     set(KORAVOX_FORMATS VST3 Standalone)
     if (APPLE)

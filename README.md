@@ -28,12 +28,11 @@ Reaper, Logic...
   **Niveleur** égalise le niveau des phrases sans écraser les attaques, **Velours** ajoute une chaleur douce. Écran
   des résonances lissées en direct.
 - **Chaîne de mixage** : coupe-bas, EQ 4 bandes, de-esseur, compresseur, écho synchronisé au tempo, reverb, limiteur.
-- **Interface modulaire** (nouveau en 1.4) : chaque section est un module que l'on peut **déplacer** (glisser son titre
-  sur un autre module pour échanger leur place), **détacher** (il flotte où vous voulez), **masquer** (la fenêtre se
-  réduit aux modules gardés) ou **couper** (interrupteur *Actif*). Les cartes des 6 voix se réorganisent aussi par
-  glisser-déposer. La disposition est enregistrée avec le projet.
+- **Interface 2.0** : trois pages (**Autotune**, **Harmonie**, **Mixage**) dans une fenêtre de la taille d'Auto-Tune 8
+  (1000 × 640, redimensionnable de 50 à 160 %), écran de justesse en direct (note chantée, note corrigée, courbe de la
+  voix, clavier de la gamme), grands boutons bleus lumineux, interrupteur *Actif* sur chaque section.
 - **32 presets d'usine** (harmonies, doublages, autotune, voix, lissage, mixage, espace) et presets utilisateur.
-- Interface en français, au rendu réaliste (métal brossé, potentiomètres crantés, motifs), redimensionnable.
+- Interface en français, ardoise sombre et bleu lumineux, redimensionnable.
 
 ## Qualité audio : pas d'artefacts
 - Moteur de transposition **PSOLA synchrone à la hauteur** (depuis la version 1.3) : la voix est découpée période par
@@ -54,8 +53,8 @@ Reaper, Logic...
   adoucie, voix équilibrée intacte), niveleur, velours (repliement, niveau), coupure des sections sans clic,
   indépendance vis-à-vis de la taille de buffer, alignement de la latence, absence de NaN, budget CPU et pics de calcul.
 - Test de l'interface ([tests/PluginFlowTest.cpp](tests/PluginFlowTest.cpp)) : ouvre la vraie fenêtre du plugin et
-  l'utilise comme un musicien (glisser un module sur un autre, détacher, déplacer, masquer, couper une section,
-  échanger des cartes de voix, rouvrir le projet) pour vérifier que tout reste à sa place.
+  l'utilise comme un musicien (passer d'une page à l'autre, vérifier que chaque section et chaque bouton tient dans la
+  page sans chevauchement, couper une section, changer la taille de la fenêtre, rouvrir le projet).
 - Outil de rendu hors ligne ([tests/RenderFile.cpp](tests/RenderFile.cpp)) : `koravox_render voix.wav sortie.wav key=11 corr=1 retune=40 v1=2`
   passe un fichier WAV dans le moteur et affiche les statistiques de temps de calcul.
 - Le plugin est validé avec [pluginval](https://github.com/Tracktion/pluginval) à chaque compilation.

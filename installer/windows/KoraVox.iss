@@ -22,7 +22,7 @@ AppId={{6B1E2C0A-7A51-4C7E-9E4B-4B6F7261566F}
 AppName=KoraVox Harmonizer
 AppVersion={#AppVersion}
 AppVerName=KoraVox Harmonizer {#AppVersion}
-AppPublisher=KoraVox Audio
+AppPublisher=Diagnostic Music (Khus)
 DefaultDirName={autopf}\KoraVox
 DefaultGroupName=KoraVox
 DisableProgramGroupPage=yes
@@ -39,6 +39,13 @@ WizardStyle=modern
 CloseApplications=yes
 CloseApplicationsFilter=*.exe,*.dll,*.vst3
 RestartApplications=no
+; installer visuals: the icon of the downloaded Setup file, and the pictures of the installation wizard
+SetupIconFile=..\..\assets\installer\koravox.ico
+UninstallDisplayIcon={app}\koravox.ico
+WizardImageFile=..\..\assets\installer\wizard_164.bmp,..\..\assets\installer\wizard_205.bmp,..\..\assets\installer\wizard_246.bmp,..\..\assets\installer\wizard_287.bmp,..\..\assets\installer\wizard_328.bmp,..\..\assets\installer\wizard_410.bmp
+WizardSmallImageFile=..\..\assets\installer\small_55.bmp,..\..\assets\installer\small_64.bmp,..\..\assets\installer\small_69.bmp,..\..\assets\installer\small_83.bmp,..\..\assets\installer\small_92.bmp,..\..\assets\installer\small_110.bmp,..\..\assets\installer\small_119.bmp,..\..\assets\installer\small_138.bmp
+WizardImageStretch=no
+DisableWelcomePage=no
 LicenseFile=..\..\LICENSE
 InfoBeforeFile=..\..\installer\windows\readme-install.txt
 UninstallDisplayName=KoraVox Harmonizer (VST3)
@@ -65,6 +72,7 @@ Source: "{#PluginsDir}\x86\{#PluginFile}"; DestDir: "{commoncf32}\VST3"; Compone
 Source: "{#StandaloneDir}\KoraVox Harmonizer.exe"; DestDir: "{app}"; Components: standalone; Check: Is64BitInstallMode; Flags: ignoreversion
 Source: "..\..\docs\GUIDE.md"; DestDir: "{app}"; DestName: "Guide KoraVox.txt"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "Licence.txt"; Flags: ignoreversion
+Source: "..\..\assets\installer\koravox.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
 ; versions 1.0-1.1 installed a bundle folder; remove it so hosts do not list KoraVox twice

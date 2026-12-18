@@ -1,3 +1,18 @@
+## Nouveautés de la version 2.0.0
+- **Nouvelle interface**, dans l'esprit d'Auto-Tune Pro : ardoise sombre, boutons ronds à **anneau bleu lumineux**,
+  fenêtre de la taille d'Auto-Tune 8 (**1000 × 640**), qui s'agrandit ou se réduit par le coin (50 à 160 %).
+- **Trois pages** au lieu des modules déplaçables : **AUTOTUNE**, **HARMONIE** et **MIXAGE**. Tonalité, gamme,
+  harmonie, accord, détection de tonalité, presets et vumètres restent toujours visibles en haut.
+- **Écran de justesse en direct** (page Autotune) : note chantée avec son écart en cents, note corrigée, barre de
+  correction, **courbe de la voix** (gris : chantée, bleu : corrigée) et clavier des notes de la gamme.
+- Cinq **grands boutons** pour l'autotune : Autotune, Vitesse, Naturel, Flex-Tune, Vibrato.
+- Les 6 voix du chœur côte à côte, avec la note jouée par chaque voix.
+- La page affichée et la taille de la fenêtre sont enregistrées avec le projet.
+- **Installeur avec ses visuels** : icône KoraVox sur le fichier téléchargé et images pendant l'installation.
+- **Plus solide** : correction d'un plantage de JUCE 8.0.4 lors de l'affichage de textes en arabe mêlés à des chiffres
+  (noms de presets ou de fichiers), le même que celui corrigé dans MBAAWKA 1.1.2.
+- Le son, les presets et vos projets ne changent pas (les projets enregistrés avec 1.x s'ouvrent sur la page Autotune).
+
 ## Nouveautés de la version 1.5.0
 - **Nouveaux potentiomètres 3D** en relief, usinés et crantés, avec un anneau ambré lumineux qui suit la valeur :
   les mêmes que sur les autres plugins Diagnostic Music (Khus) — CELLAL, MBAAWKA et YO WELL.

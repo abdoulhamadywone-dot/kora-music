@@ -2,8 +2,8 @@
 
 KoraVox est un plugin gratuit pour les voix : **harmoniseur 6 voix**, **doublage**, **autotune**, **changeur de voix**,
 **lissage de la voix** et **chaîne de mixage complète** (EQ, de-esseur, compresseur, écho, reverb, limiteur), dans un
-seul effet. L'interface est faite de **modules** que vous pouvez déplacer, détacher, masquer ou couper, pour ne garder
-à l'écran que ce dont vous avez besoin.
+seul effet. L'interface (version 2) est organisée en **trois pages** — **Autotune**, **Harmonie** et **Mixage** — dans
+une fenêtre de la taille d'Auto-Tune 8 (1000 × 640), avec un écran de justesse en direct.
 
 Formats : VST3 (Windows / macOS / Linux), AU (macOS) et application autonome.
 
@@ -121,28 +121,25 @@ section Égaliseur : les deux se complètent.
 
 ---
 
-## 4. Organiser l'interface : modules déplaçables
-Chaque section est un **module** avec une barre de titre. Vous pouvez arranger KoraVox comme vous voulez :
+## 4. L'interface : trois pages
+En haut, toujours visibles : les **presets**, les **vumètres** d'entrée et de sortie, la **mise à jour**, puis la rangée
+**Tonalité · Gamme · Harmonie · Accord** et **Détecter la tonalité**. À droite, trois onglets changent de page :
 
-- **Déplacer** : attrapez un module par son **titre** et lâchez-le sur un autre module : les deux **échangent leur
-  place** (par exemple *Doublage* à la place de *Tonalité & harmonie*). Lâché sous la dernière rangée, il passe à la fin.
-- **Détacher** : le bouton à deux carrés du titre détache le module. Il **flotte** au-dessus de l'interface et se
-  pose où vous voulez dans la fenêtre. Le même bouton (flèche) le **rattache** à sa place.
-- **Masquer** : la croix du titre masque le module. La fenêtre du plugin **se réduit** aux modules affichés : gardez
-  par exemple seulement *Chœur* et *Réglage des voix*, ou seulement *Égaliseur*. Un module masqué **continue de
-  fonctionner** : masquer n'est pas couper.
-- **Barre « Modules »** (sous l'en-tête) : un clic sur un nom affiche ou masque le module. Sa petite lumière indique si
-  la section est allumée ou coupée.
-- **Couper une section** : l'interrupteur **Actif** du titre coupe le son de la section (lead, doublage, chœur,
-  lissage, égaliseur, compresseur, espace). Le module devient gris, ses réglages sont gardés pour plus tard.
-- **Cartes des voix** : dans *Réglage des voix*, attrapez une carte par son en-tête (Voix 1, Voix 2...) et lâchez-la
-  sur une autre pour échanger leur place.
-- **Clic droit** sur un titre : détacher / rattacher, masquer, couper ou allumer la section, tout afficher,
-  **Disposition d'origine**.
-- **Disposition d'origine** (bouton à droite de la barre « Modules ») remet tous les modules à leur place.
+- **AUTOTUNE** : l'écran **Justesse** (note chantée et son écart en cents, note corrigée, barre de correction, courbe de
+  la voix sur les dernières secondes — gris : la voix chantée, bleu : la voix corrigée — et le clavier des notes de la
+  gamme), la section **Voix lead** (hauteur, formant, niveau, couper la voix lead) et les cinq grands boutons
+  **Autotune · Vitesse · Naturel · Flex-Tune · Vibrato**.
+- **HARMONIE** : le **Chœur harmonique**, le **Doublage stéréo** et le **Réglage des voix** (les 6 voix côte à côte :
+  intervalle, niveau, pan, formant, désaccord, retard ; la note jouée par chaque voix s'affiche en bleu).
+- **MIXAGE** : **Lissage de la voix**, **Égaliseur & dé-esseur**, **Compresseur**, **Espace** (écho et reverb) et
+  **Sortie**.
 
-La disposition est **enregistrée avec le projet** Cubase, et la dernière utilisée sert de point de départ pour les
-nouvelles instances de KoraVox. La fenêtre reste redimensionnable par son coin en bas à droite.
+L'interrupteur **Actif** d'une section la coupe (lead, doublage, chœur, lissage, égaliseur, compresseur, espace) : la
+section devient grise et ses réglages sont gardés. Le passage se fait sans clic.
+
+Boutons : **double-clic** = valeur par défaut, **Ctrl + glisser** = réglage fin, molette de la souris = petit pas.
+La fenêtre s'agrandit ou se réduit par son **coin en bas à droite** (de 50 % à 160 %). La page affichée et la taille
+sont **enregistrées avec le projet**, et servent de point de départ pour les nouvelles instances de KoraVox.
 
 ---
 
