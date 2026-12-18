@@ -1,22 +1,25 @@
-// KoraVox — interface flow test (developer / CI tool, not shipped).
+// Koddé e Kossam — interface flow test (developer / CI tool, not shipped).
 //
 // Opens the real editor in a window, like a DAW, and uses it like a person would: goes through the
-// three pages (Autotune, Harmonie, Mixage) with the tabs, checks that every section fits in the
-// window without overlapping, switches sections off, resizes the window, and checks that the page
-// and the size come back with the project.
+// six tabs (M1, M2, AM, PT, Vocodeur, Foule), checks that nothing overlaps or leaves the window,
+// turns Hauteur with "Lier" on (Formant must follow), switches "Fin" (cents), draws a step in the
+// sequencer, loads presets with the arrows, plays MIDI notes for the talkbox, resizes the window,
+// and checks that the tab and the size come back with the project.
 //
-//   koravox_flowtest [snapshot-folder]     (or KORAVOX_SNAPSHOT_DIR=folder)
+//   kossam_flowtest [snapshot-folder]     (or KOSSAM_SNAPSHOT_DIR=folder)
 #include "../src/plugin/PluginEditor.h"
+#include "../src/plugin/Presets.h"
 #include <cstdio>
+#include <cstdlib>
 #if JUCE_LINUX
  #include <dlfcn.h>
 #endif
 
-using namespace kvui;
+using namespace kui;
 
 #if JUCE_LINUX
-// A console program is not a "standalone app" for JUCE, so it keeps Xlib's default error handler,
-// which ends the program on harmless errors from a desktop without a window manager (CI's xvfb).
+// A console program keeps Xlib's default error handler, which ends the program on harmless errors
+// from a desktop without a window manager (CI's xvfb).
 static int ignoreXError(void*, void*) { return 0; }
 static void installTolerantXErrorHandler() {
     if (auto* lib = dlopen("libX11.so.6", RTLD_LAZY | RTLD_GLOBAL))
@@ -28,7 +31,12 @@ static void installTolerantXErrorHandler() {
 static int failures = 0;
 static void check(bool ok, const juce::String& what) {
     std::printf("  %s %s\n", ok ? "ok:  " : "FAIL:", what.toRawUTF8());
-    if (!ok) ++failures;
+    if (!ok) {
+        ++failures;
+        if (std::getenv("GITHUB_ACTIONS") != nullptr)
+            std::printf("::error title=Interface test::%s\n", what.toRawUTF8());
+    }
+    std::fflush(stdout);
 }
 
 template <typename T>
@@ -38,24 +46,17 @@ static void collect(juce::Component& c, std::vector<T*>& out) {
         collect(*ch, out);
     }
 }
-static Module* findModule(juce::Component& root, const juce::String& title) {
-    std::vector<Module*> all;
-    collect(root, all);
-    for (auto* m : all) if (m->title == title) return m;
-    return nullptr;
-}
 
 static void pump(int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil(ms); }
 
 static void snapshot(juce::Component& c, const juce::String& folder, const juce::String& name) {
     if (folder.isEmpty()) return;
-    // keep the pointer away so no tooltip covers the picture
     juce::Desktop::getInstance().getMainMouseSource().setScreenPosition({ 1590.0f, 990.0f });
     pump(250);
     std::vector<juce::TooltipWindow*> tips;
     collect(c, tips);
     for (auto* t : tips) t->setVisible(false);
-    const float scale = juce::jlimit(0.5f, 3.0f, (float) juce::SystemStats::getEnvironmentVariable("KORAVOX_SNAPSHOT_SCALE", "1").getDoubleValue());
+    const float scale = juce::jlimit(0.5f, 3.0f, (float) juce::SystemStats::getEnvironmentVariable("KOSSAM_SNAPSHOT_SCALE", "1").getDoubleValue());
     auto img = c.createComponentSnapshot(c.getLocalBounds(), true, scale);
     juce::File f = juce::File(folder).getChildFile(name);
     f.deleteFile();
@@ -64,24 +65,57 @@ static void snapshot(juce::Component& c, const juce::String& folder, const juce:
     check(os.openedOk() && png.writeImageToStream(img, os), "snapshot " + name);
 }
 
-static void render(KoraVoxProcessor& p, int blocks) {
+// a sung voice (A3 -> B3, vibrato, a few harmonics) and, if asked, MIDI notes held for the talkbox
+static void render(KossamProcessor& p, int blocks, std::initializer_list<int> notesOn = {}, bool noteOff = false) {
     juce::AudioBuffer<float> buf(2, 512);
     juce::MidiBuffer midi;
     static double ph = 0;
+    static long n = 0;
     for (int b = 0; b < blocks; ++b) {
+        midi.clear();
+        if (b == 0) for (int k : notesOn) midi.addEvent(juce::MidiMessage::noteOn(1, k, (juce::uint8) 100), 0);
+        if (b == 0 && noteOff) midi.addEvent(juce::MidiMessage::allNotesOff(1), 0);
         for (int i = 0; i < 512; ++i) {
-            // a bright, slightly harsh tone so the meters and the Lissage display move
-            const float v = 0.25f * (float) (std::sin(ph) + 0.3 * std::sin(3 * ph) + 0.2 * std::sin(7.1 * ph));
-            // a singer slightly off pitch, with vibrato, moving between two notes
-            static long n = 0;
             const double t = (double) n++ / 48000.0;
-            const double semis = 0.3 + 0.45 * std::sin(2 * juce::MathConstants<double>::pi * 5.5 * t) / 2.0
-                                 + (std::fmod(t, 2.4) < 1.2 ? 0.0 : 2.0);
+            const double semis = 0.25 * std::sin(2 * juce::MathConstants<double>::pi * 5.5 * t) + (std::fmod(t, 2.4) < 1.2 ? 0.0 : 2.0);
             ph += 2 * juce::MathConstants<double>::pi * 220.0 * std::pow(2.0, semis / 12.0) / 48000.0;
+            const float v = 0.22f * (float) (std::sin(ph) + 0.5 * std::sin(2 * ph) + 0.3 * std::sin(3 * ph) + 0.15 * std::sin(5 * ph));
             buf.setSample(0, i, v); buf.setSample(1, i, v);
         }
         p.processBlock(buf, midi);
     }
+}
+
+static float param(KossamProcessor& p, const juce::String& id) { return p.apvts.getRawParameterValue(id)->load(); }
+static void set(KossamProcessor& p, const juce::String& id, float v) {
+    if (auto* prm = p.apvts.getParameter(id)) prm->setValueNotifyingHost(prm->convertTo0to1(v));
+}
+
+// every visible control of a component sits inside it and does not cover another one
+static void checkLayout(juce::Component& root, juce::Component& area, const juce::String& what) {
+    std::vector<juce::Component*> items;
+    for (auto* c : area.getChildren())
+        if (c->isVisible() && c->getWidth() > 0) items.push_back(c);
+    bool inside = true, apart = true;
+    juce::String detail;
+    for (size_t i = 0; i < items.size(); ++i) {
+        const auto b = root.getLocalArea(&area, items[i]->getBounds());
+        if (!root.getLocalBounds().contains(b) || !area.getLocalBounds().contains(items[i]->getBounds())) {
+            inside = false; detail << " out:" << items[i]->getBounds().toString();
+        }
+        for (size_t j = i + 1; j < items.size(); ++j)
+            if (items[i]->getBounds().intersects(items[j]->getBounds())) {
+                // a knob and the combo it replaces (Vitesse / Valeur) share a place, but never show together
+                apart = false; detail << " overlap:" << items[i]->getBounds().toString() << "/" << items[j]->getBounds().toString();
+            }
+    }
+    check(inside && apart, what + detail);
+}
+
+static juce::MouseEvent mouseAt(juce::Component& c, juce::Point<float> p) {
+    auto src = juce::Desktop::getInstance().getMainMouseSource();
+    const auto now = juce::Time::getCurrentTime();
+    return juce::MouseEvent(src, p, juce::ModifierKeys::leftButtonModifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, &c, &c, now, p, now, 1, false);
 }
 
 int main(int argc, char** argv) {
@@ -90,178 +124,222 @@ int main(int argc, char** argv) {
 #if JUCE_LINUX
     installTolerantXErrorHandler();
 #endif
-    juce::String folder = argc > 1 ? juce::String(argv[1]) : juce::SystemStats::getEnvironmentVariable("KORAVOX_SNAPSHOT_DIR", {});
+    juce::String folder = argc > 1 ? juce::String(argv[1]) : juce::SystemStats::getEnvironmentVariable("KOSSAM_SNAPSHOT_DIR", {});
     if (folder.isNotEmpty()) juce::File(folder).createDirectory();
 
-    // start from the factory state (the default file may hold a developer's own page and size)
-    const auto defFile = KoraVoxProcessor::defaultLayoutFile();
+    // start from the factory state (the default file may hold a developer's own size)
+    const auto defFile = KossamProcessor::defaultLayoutFile();
     const juce::String keepDefault = defFile.existsAsFile() ? defFile.loadFileAsString() : juce::String();
     defFile.deleteFile();
 
-    const char* pageNames[] = { "autotune", "harmonie", "mixage" };
     std::printf("[interface]\n");
     juce::MemoryBlock projectState;
     {
-        KoraVoxProcessor proc;
+        KossamProcessor proc;
         proc.setPlayConfigDetails(2, 2, 48000.0, 512);
         proc.prepareToPlay(48000.0, 512);
-        // voices and the smoothing on, so every display has something to show
-        auto set = [&](const char* id, float v) { if (auto* p = proc.apvts.getParameter(id)) p->setValueNotifyingHost(p->convertTo0to1(v)); };
-        set(ids::voice(0, "on").toRawUTF8(), 1); set(ids::voice(1, "on").toRawUTF8(), 1);
-        set(ids::smoothAmt, 0.8f); set(ids::leveler, 0.5f); set(ids::velvet, 0.4f);
-        set(ids::compOn, 1);
-        set(ids::correction, 0.85f); set(ids::retune, 20);
-        render(proc, 40);
+        render(proc, 30);
 
         std::unique_ptr<juce::AudioProcessorEditor> editor(proc.createEditor());
-        auto* kv = dynamic_cast<KoraVoxEditor*>(editor.get());
-        check(kv != nullptr, "the editor is KoraVox's own interface");
-        if (kv == nullptr) return 1;
-        auto& content = kv->getContent();
-        juce::DocumentWindow window("KoraVox flow test", juce::Colours::black, juce::DocumentWindow::closeButton);
+        auto* ke = dynamic_cast<KossamEditor*>(editor.get());
+        check(ke != nullptr, "the editor is Koddé e Kossam's own interface");
+        if (ke == nullptr) return 1;
+        auto& content = ke->getContent();
+        juce::DocumentWindow window("Kodde e Kossam flow test", juce::Colours::black, juce::DocumentWindow::closeButton);
         window.setUsingNativeTitleBar(true);
         window.setContentNonOwned(editor.get(), true);
         window.setVisible(true);
-        for (int k = 0; k < 90; ++k) { render(proc, 3); pump(33); }      // the pitch trail fills (about 3 s)
+        for (int k = 0; k < 30; ++k) { render(proc, 3); pump(33); }
 
-        // ---- size: about Auto-Tune 8's, fixed proportions
-        check(content.getWidth() == Content::W && content.getHeight() == Content::H, "the interface is drawn at 1000 x 640");
-        // full size, or smaller when the screen is small (the CI machines have small virtual screens)
+        // ---- size
+        check(content.getWidth() == Content::W && content.getHeight() == Content::H, "the interface is drawn at 980 x 640");
         float expected = 1.0f;
         if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
             expected = juce::jlimit(0.5f, 1.0f, juce::jmin(1.0f, (float) d->userArea.getWidth() * 0.95f / (float) Content::W,
                                                            (float) (d->userArea.getHeight() - 60) * 0.95f / (float) Content::H));
-        check(std::abs(kv->getScale() - expected) < 0.01f, "it opens at full size, 1000 x 640, if the screen allows (" + editor->getBounds().toString() + ")");
-        check(editor->getWidth() == juce::roundToInt(Content::W * kv->getScale()), "the window follows the scale");
+        check(std::abs(ke->getScale() - expected) < 0.01f, "it opens at full size if the screen allows (" + editor->getBounds().toString() + ")");
+        check(editor->getWidth() == juce::roundToInt(Content::W * ke->getScale()), "the window follows the scale");
 
-        // ---- three pages
-        std::vector<Module*> mods;
-        collect(content, mods);
-        check(mods.size() == (size_t) Content::NumModules, "11 sections (" + juce::String((int) mods.size()) + ")");
-        check(content.currentPage() == Content::AutotunePage, "the Autotune page is shown first");
-        for (int p = 0; p < Content::NumPages; ++p) {
-            content.pageButton(p).triggerClick();
-            pump(150);
-            render(proc, 6);
-            pump(150);
-            check(content.currentPage() == p, juce::String("the tab opens the ") + pageNames[p] + " page");
-            check(content.pageButton(p).getToggleState(), "its tab is lit");
-            const auto area = juce::Rectangle<int>(0, Content::pageY, Content::W, Content::H - Content::pageY - Content::footerH);
-            bool inside = true, overlap = false, othersHidden = true;
+        // ---- the six tabs
+        check(content.currentTab() == Content::Vocoder, "it opens on the Vocodeur tab");
+        const char* tabNames[] = { "M1", "M2", "AM", "PT", "VOCODEUR", "FOULE" };
+        const char* files[] = { "kossam_m1.png", "kossam_m2.png", "kossam_am.png", "kossam_pt.png", "kossam_vocodeur.png", "kossam_foule.png" };
+        for (int t = 0; t < Content::NumTabs; ++t) {
+            check(content.tabButton(t).getButtonText() == tabNames[t], juce::String("tab ") + tabNames[t]);
+            content.tabButton(t).triggerClick();
+            pump(120);
+            check(content.currentTab() == t && content.page(t)->isVisible(), juce::String("a click on ") + tabNames[t] + " shows its page");
             int shown = 0;
-            for (auto* m : mods) {
-                if (Content::pageOf(m->id) != p) { othersHidden = othersHidden && !m->isVisible(); continue; }
-                ++shown;
-                inside = inside && m->isVisible() && area.contains(m->getBounds());
-                for (auto* o : mods)
-                    if (o != m && Content::pageOf(o->id) == p && o->getBounds().intersects(m->getBounds())) overlap = true;
-                // every control of the section is inside it and big enough to use
-                std::vector<juce::Slider*> sliders;
-                collect(*m, sliders);
-                for (auto* s : sliders) {
-                    const auto b = m->getLocalArea(s->getParentComponent(), s->getBounds());
-                    if (!m->getLocalBounds().contains(b) || b.getWidth() < 40 || b.getHeight() < 40) {
-                        inside = false;
-                        std::printf("        control outside or too small in %s: %s\n", m->title.toRawUTF8(), b.toString().toRawUTF8());
-                    }
-                }
-            }
-            check(shown >= 3 && inside, juce::String(shown) + " sections, every one and its knobs inside the page");
-            check(!overlap, "sections never overlap");
-            check(othersHidden, "the other pages' sections are hidden");
-            snapshot(*editor, folder, juce::String("koravox_") + pageNames[p] + ".png");
+            for (int u = 0; u < Content::NumTabs; ++u) shown += content.page(u)->isVisible() ? 1 : 0;
+            check(shown == 1, "one page at a time");
+            checkLayout(content, *content.page(t), juce::String("page ") + tabNames[t] + ": everything inside, nothing overlaps");
         }
-
-        // ---- the voices: touching a control of a switched-off voice switches it on (and the choir)
+        // whole window: header and bender controls inside, no overlap between them
         {
-            content.pageButton(Content::HarmonyPage).triggerClick();
-            pump(100);
-            std::vector<VoiceStrip*> strips;
-            collect(content, strips);
-            check(strips.size() == 6, "six voice cards");
-            auto isOn = [&](const juce::String& id) { return proc.apvts.getRawParameterValue(id)->load() > 0.5f; };
-            set(ids::harmOn, 0);
-            pump(100);
-            check(!content.module(Content::Voices)->isPowered(), "with the choir switched off, the voices are shown dimmed");
-            if (strips.size() == 6 && !isOn(ids::voice(4, "on"))) {
-                std::vector<juce::Slider*> ks;
-                collect(*strips[4], ks);
-                check(!ks.empty() && ks[0]->onDragStart != nullptr, "voice 5 knobs react to a touch");
-                if (!ks.empty() && ks[0]->onDragStart) ks[0]->onDragStart();
-                pump(150);
-                check(isOn(ids::voice(4, "on")), "touching a knob of a switched-off voice switches it on");
-                check(isOn(ids::harmOn), "and switches the choir on");
-                check(content.module(Content::Voices)->isPowered(), "the voices are lit again");
-                snapshot(*editor, folder, "koravox_voix.png");
-                set(ids::voice(4, "on").toRawUTF8(), 0);
+            std::vector<juce::Component*> top;
+            for (auto* c : content.getChildren())
+                if (c->isVisible() && c->getBounds().getY() < Content::headerH + Content::bandH + 8 + 300 + 8) top.push_back(c);
+            bool ok = true;
+            juce::String detail;
+            for (size_t i = 0; i < top.size(); ++i) {
+                if (!content.getLocalBounds().contains(top[i]->getBounds())) { ok = false; detail << " out:" << top[i]->getBounds().toString(); }
+                for (size_t j = i + 1; j < top.size(); ++j)
+                    if (top[i]->getBounds().intersects(top[j]->getBounds())) { ok = false; detail << " " << top[i]->getBounds().toString() << "/" << top[j]->getBounds().toString(); }
             }
+            check(ok, "header and bender: everything inside the window, nothing overlaps" + detail);
         }
 
-        // ---- a switched-off section is dimmed
-        content.pageButton(Content::MixPage).triggerClick();
-        auto set2 = [&](const char* id, float v) { if (auto* p = proc.apvts.getParameter(id)) p->setValueNotifyingHost(p->convertTo0to1(v)); };
-        set2(ids::eqOn, 0);
-        pump(200);
-        check(!content.module(Content::Eq)->isPowered(), "a switched-off section is shown dimmed");
-        set2(ids::eqOn, 1);
-        pump(200);
-        check(content.module(Content::Eq)->isPowered(), "and lit again when switched on");
+        // ---- the bender: Hauteur, Lier, Fin
+        auto& pitch = content.pitchKnob();
+        auto& formant = content.formantKnob();
+        set(proc, ids::link, 0); set(proc, ids::fine, 0);
+        pump(100);
+        pitch.slider.onDragStart(); pitch.slider.setValue(5.0, juce::sendNotificationSync); pitch.slider.onDragEnd();
+        pump(100);
+        check(std::abs(param(proc, ids::pitch) - 5.0f) < 0.01f && std::abs(param(proc, ids::formant)) < 0.01f,
+              "Hauteur +5 without Lier: the formant stays at 0");
+        check(pitch.slider.getTextFromValue(pitch.slider.getValue()).contains("demi-tons"), "Hauteur shows semitones (" + pitch.slider.getTextFromValue(pitch.slider.getValue()) + ")");
+        set(proc, ids::link, 1);
+        pump(100);
+        pitch.slider.onDragStart(); pitch.slider.setValue(2.0, juce::sendNotificationSync); pitch.slider.onDragEnd();
+        pump(150);
+        check(std::abs(param(proc, ids::pitch) - 2.0f) < 0.01f && std::abs(param(proc, ids::formant) + 3.0f) < 0.01f,
+              "with Lier, Hauteur 5 -> 2 moves Formant 0 -> -3 (formant " + juce::String(param(proc, ids::formant), 2) + ")");
+        formant.slider.onDragStart(); formant.slider.setValue(0.0, juce::sendNotificationSync); formant.slider.onDragEnd();
+        pump(150);
+        check(std::abs(param(proc, ids::pitch) - 5.0f) < 0.01f, "and Formant back to 0 brings Hauteur back to +5");
+        set(proc, ids::link, 0);
+        set(proc, ids::fine, 1);
+        pump(150);
+        pitch.slider.setValue(0.37, juce::sendNotificationSync);
+        pump(100);
+        check(std::abs(param(proc, ids::pitch) - 0.37f) < 0.006f, "with Fin, Hauteur takes cents (+37 cents)");
+        check(pitch.slider.getTextFromValue(pitch.slider.getValue()).contains("cents"), "and shows cents (" + pitch.slider.getTextFromValue(pitch.slider.getValue()) + ")");
+        set(proc, ids::fine, 0);
+        pump(150);
+        check(std::abs(pitch.slider.getInterval() - 1.0) < 1e-6, "without Fin the knob steps by semitones again");
+        set(proc, ids::pitch, 0); set(proc, ids::formant, 0);
 
-        // ---- every parameter has a control somewhere
-        std::vector<juce::Slider*> sliders;
-        std::vector<juce::ComboBox*> boxes;
-        std::vector<juce::Button*> buttons;
-        collect(content, sliders); collect(content, boxes); collect(content, buttons);
-        check(sliders.size() >= 60, juce::String((int) sliders.size()) + " knobs");
+        // ---- Flatten on a note: the screen shows the heard note
+        set(proc, ids::flatten, 1); set(proc, ids::flatNote, 50);
+        for (int k = 0; k < 20; ++k) { render(proc, 3); pump(20); }
+        check(std::abs(proc.engine.outMidi.load() - 50.0f) < 0.6f, "Flatten on Ré3: the heard note is Ré3 (" + noteLabel(proc.engine.outMidi.load()) + ")");
+        set(proc, ids::flatten, 0);
 
-        // ---- the window can be made smaller or larger, and keeps its shape
+        // ---- M1: sequence, draw a step with the mouse
+        content.tabButton(Content::M1).triggerClick();
+        set(proc, ids::mod("m1", "on"), 1);
+        set(proc, ids::mod("m1", "shape"), (float) kossam::ModShape::Sequence);
+        pump(200);
+        std::vector<StepEditor*> seqs;
+        collect(*content.page(Content::M1), seqs);
+        check(seqs.size() == 1 && seqs[0]->isVisible(), "shape Séquence shows the 16-step editor");
+        if (!seqs.empty() && seqs[0]->isVisible()) {
+            auto& se = *seqs[0];
+            const auto a = se.getLocalBounds().toFloat().reduced(6.0f);
+            const juce::Point<float> p(a.getX() + a.getWidth() / 16.0f * 2.5f, a.getY() + 0.5f);   // step 3, top
+            se.mouseDown(mouseAt(se, p));
+            se.mouseUp(mouseAt(se, p));
+            check(std::abs(param(proc, ids::step("m1", 2)) - 1.0f) < 0.05f, "a click at the top of step 3 sets it to +12 (" + juce::String(param(proc, ids::step("m1", 2)), 2) + ")");
+            const juce::Point<float> q(a.getX() + a.getWidth() / 16.0f * 2.5f, a.getCentreY() + a.getHeight() * 0.25f);
+            se.mouseDown(mouseAt(se, q));
+            se.mouseUp(mouseAt(se, q));
+            check(std::abs(param(proc, ids::step("m1", 2)) * 12.0f + 6.0f) < 0.6f, "a click a quarter down sets it to -6 semitones");
+        }
+        for (int k = 0; k < 10; ++k) { render(proc, 3); pump(33); }
+        snapshot(content, folder, "kossam_m1_sequence.png");
+        set(proc, ids::mod("m1", "shape"), 0);
+        set(proc, ids::mod("m1", "sync"), 0);
+        pump(200);
+        check(seqs.empty() || !seqs[0]->isVisible(), "shape Sinus hides the step editor");
+        for (int k = 0; k < 10; ++k) { render(proc, 3); pump(33); }
+        snapshot(content, folder, "kossam_m1.png");
+        set(proc, ids::mod("m1", "on"), 0);
+
+        // ---- presets with the arrows
+        juce::TextButton* next = nullptr;
+        {
+            std::vector<juce::TextButton*> bs;
+            collect(content, bs);
+            for (auto* b : bs) if (b->getButtonText() == juce::String::fromUTF8("›")) next = b;
+        }
+        check(next != nullptr, "the › preset button exists");
+        if (next != nullptr) {
+            proc.setCurrentProgram(0);
+            pump(100);
+            int vocoderPreset = -1;
+            const auto& list = factoryPresets();
+            for (size_t i = 0; i < list.size(); ++i) if (juce::String::fromUTF8(list[i].name).startsWith("Talkbox California")) vocoderPreset = (int) i;
+            for (int i = 0; i < vocoderPreset; ++i) { next->triggerClick(); pump(60); }
+            check(proc.currentPresetName.startsWith("Talkbox California") && param(proc, ids::voc("on")) > 0.5f,
+                  "the › arrow walks to « Talkbox California »: vocoder on (" + proc.currentPresetName + ")");
+        }
+
+        // ---- talkbox from the MIDI keyboard
+        content.tabButton(Content::Vocoder).triggerClick();
+        render(proc, 4, { 48, 52, 55 });
+        for (int k = 0; k < 30; ++k) { render(proc, 3); pump(33); }
+        check(proc.heldNoteCount.load() == 3, "three MIDI notes held are seen (" + juce::String(proc.heldNoteCount.load()) + ")");
+        check(proc.engine.vocPlaying.load() == 3, "the talkbox plays them (" + juce::String(proc.engine.vocPlaying.load()) + " notes)");
+        snapshot(content, folder, "kossam_vocodeur.png");
+        snapshot(content, folder, "kossam.png");
+        render(proc, 2, {}, true);
+        pump(100);
+        check(proc.heldNoteCount.load() == 0, "all notes off releases them");
+
+        // ---- crowd page
+        proc.setCurrentProgram(0);
+        content.tabButton(Content::Choir).triggerClick();
+        set(proc, ids::choir("on"), 1);
+        for (int k = 0; k < 20; ++k) { render(proc, 3); pump(33); }
+        snapshot(content, folder, "kossam_foule.png");
+        content.tabButton(Content::AM).triggerClick();
+        set(proc, ids::mod("am", "on"), 1);
+        for (int k = 0; k < 10; ++k) { render(proc, 3); pump(33); }
+        snapshot(content, folder, "kossam_am.png");
+        content.tabButton(Content::PT).triggerClick();
+        set(proc, ids::mod("pt", "on"), 1);
+        for (int k = 0; k < 10; ++k) { render(proc, 3); pump(33); }
+        snapshot(content, folder, "kossam_pt.png");
+        set(proc, ids::mod("am", "on"), 0); set(proc, ids::mod("pt", "on"), 0); set(proc, ids::choir("on"), 0);
+
+        // ---- size: the corner, then the project remembers it with the tab
+        content.tabButton(Content::Choir).triggerClick();
         editor->setSize(juce::roundToInt(Content::W * 0.8f), juce::roundToInt(Content::H * 0.8f));
         pump(200);
-        check(std::abs(kv->getScale() - 0.8f) < 0.01f, "the window can be made smaller");
-        check(content.getTransform().getScaleFactor() > 0.79f && content.getTransform().getScaleFactor() < 0.81f, "the interface scales with it");
-
-        // ---- page and size are saved with the project
-        content.pageButton(Content::HarmonyPage).triggerClick();
-        pump(200);
+        check(std::abs(ke->getScale() - 0.8f) < 0.01f, "resizing the window scales the interface (" + juce::String(ke->getScale(), 2) + ")");
+        check(proc.uiLayout.startsWith("scale=0.8"), "the size is kept for the project (" + proc.uiLayout + ")");
         proc.getStateInformation(projectState);
-        check(proc.uiLayout.contains("page=1") && proc.uiLayout.contains("scale=0.8"), "page and size are part of the project (" + proc.uiLayout + ")");
+
         window.setVisible(false);
         window.clearContentComponent();
         editor.reset();
-        pump(700);     // the default file is written half a second after a change
-        check(defFile.loadFileAsString().contains("page=1"), "and remembered for the next KoraVox opened");
     }
+
+    std::printf("[project reopened]\n");
     {
-        // a new instance restores the project: same page, same size
-        KoraVoxProcessor proc;
+        KossamProcessor proc;
         proc.setPlayConfigDetails(2, 2, 48000.0, 512);
         proc.prepareToPlay(48000.0, 512);
-        defFile.replaceWithText("page=2;scale=1.00");                     // the project must win over the default
         proc.setStateInformation(projectState.getData(), (int) projectState.getSize());
         pump(100);
         std::unique_ptr<juce::AudioProcessorEditor> editor(proc.createEditor());
-        auto* kv = dynamic_cast<KoraVoxEditor*>(editor.get());
-        juce::DocumentWindow window("KoraVox flow test (restored)", juce::Colours::black, juce::DocumentWindow::closeButton);
+        auto* ke = dynamic_cast<KossamEditor*>(editor.get());
+        juce::DocumentWindow window("Kodde e Kossam flow test", juce::Colours::black, juce::DocumentWindow::closeButton);
         window.setUsingNativeTitleBar(true);
         window.setContentNonOwned(editor.get(), true);
         window.setVisible(true);
-        pump(400);
-        check(kv != nullptr && kv->getContent().currentPage() == Content::HarmonyPage, "the project reopens on the Harmonie page");
-        check(kv != nullptr && std::abs(kv->getScale() - 0.8f) < 0.01f, "with the same window size (" + juce::String(kv != nullptr ? kv->getScale() : 0.0f, 2) + ", " + editor->getBounds().toString() + ")");
-
-        // an old KoraVox 1.x project (modules arrangement) opens without trouble on the first page
-        proc.uiLayout = "order=0,1,2,3,4,5,6,7,8,9;hidden=0000000011;float=;scale=0.85";
-        proc.uiLayoutSerial++;
         pump(300);
-        check(kv != nullptr && kv->getContent().currentPage() == Content::AutotunePage, "an older project's layout is accepted");
+        check(ke != nullptr && ke->getContent().currentTab() == Content::Choir, "the Foule tab comes back with the project");
+        check(ke != nullptr && std::abs(ke->getScale() - 0.8f) < 0.01f, "and the window size too");
         window.setVisible(false);
         window.clearContentComponent();
         editor.reset();
-        pump(100);
     }
 
-    // leave the developer's own default as it was
-    if (keepDefault.isNotEmpty()) defFile.replaceWithText(keepDefault); else defFile.deleteFile();
+    // put the developer's own default back
+    if (keepDefault.isNotEmpty()) { defFile.getParentDirectory().createDirectory(); defFile.replaceWithText(keepDefault); }
+    else defFile.deleteFile();
 
     std::printf(failures == 0 ? "FLOW TEST PASSED\n" : "FLOW TEST FAILED (%d)\n", failures);
     return failures == 0 ? 0 : 1;

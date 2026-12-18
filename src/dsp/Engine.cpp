@@ -1,524 +1,399 @@
-// KoraVox — vocal harmonizer / doubler / pitch-correction engine
+// Koddé e Kossam — voice bender engine
 #include "Engine.h"
 #include <cmath>
 
-namespace koravox {
+namespace kossam {
 
-Engine::Engine() {
-    for (auto& t : voiceTargets) t.store(0.0f);
-    for (auto& h : keyHist) h.store(0.0f);
-}
-Engine::~Engine() = default;
+using namespace koravox;
 
 void Engine::prepare(double sampleRate, int maxBlockSize) {
     sr = sampleRate;
-    maxBlock = std::max(1, maxBlockSize);
+    (void) maxBlockSize;
     const float fsr = (float) sr;
-
     detector.prepare(sr);
     marks.prepare(sr, detector.maxLagSamples());
     const float tMax = marks.maxPeriod();
-    // Output time = input time - latency. A grain needed for output sample t comes from a mark at
-    // most ~2 periods later, and that mark is analysed once `lookahead` more input has arrived.
+    // output time = input time - latency (a grain for output t comes from a mark up to ~2 periods
+    // later, analysed once `lookahead` more input has arrived)
     latency = marks.lookahead() + (int) std::ceil(2.0f * tMax) + 2;
-    ring.prepare(latency + 64 + (int) std::ceil(4.0f * tMax) + 256);
-    leadVoice.prepare((int) std::ceil(4.0f * tMax) + 512);
-    for (auto& v : voices) v.prepare((int) std::ceil(4.0f * tMax) + 512);
-    ctl.assign((size_t) MarkTracker::kCap, std::array<GrainControl, kCtl> {});
-
-    for (auto* b : { &monoIn, &dryL, &dryR, &leadOut, &voiceOut, &busL, &busR }) b->assign(64, 0.0f);
-
-    const int extra = (int) (0.12 * sr);
+    // the talkbox analyses the voice around the output chunk (half a window ahead): covered
+    latency = std::max(latency, Talkbox::kWin / 2 + 64 + 8);
+    ring.prepare(latency + 64 + (int) std::ceil(4.0f * tMax) + Talkbox::kWin + 256);
+    lead.prepare((int) std::ceil(4.0f * tMax) + 512);
+    for (auto& t : tones) t.prepare((int) std::ceil(4.0f * tMax) + 512);
+    ctl.assign((size_t) MarkTracker::kCap, {});
+    for (auto* b : { &monoIn, &dryL, &dryR, &leadOut, &toneOut, &busL, &busR }) b->assign(64, 0.0f);
+    vocWin.assign(Talkbox::kWin, 0.0f);
     dryDelayL.prepare(latency + 8);
     dryDelayR.prepare(latency + 8);
-    monoDelay.prepare(latency + extra);
-    for (auto& d : voiceDelay) d.prepare(extra);
-
-    for (int i = 0; i < kNumVoices; ++i) {
-        driftPitch[(size_t) i].seed(101u + (unsigned) i * 17u);
-        driftPitch[(size_t) i].setRate(0.25f + 0.05f * (float) i, fsr);
-        driftTime[(size_t) i].seed(907u + (unsigned) i * 29u);
-        driftTime[(size_t) i].setRate(0.15f + 0.03f * (float) i, fsr);
+    // AM: one level per 32 samples, enough history for the latency
+    int amSize = 1;
+    while (amSize < (latency + 4096) / 32 + 16) amSize <<= 1;
+    amRing.assign((size_t) amSize, 0.0f);
+    amMask = amSize - 1;
+    // crowd: each singer a little late (8-45 ms) and wandering slowly
+    for (int t = 0; t < kTones; ++t) {
+        toneDelay[(size_t) t].prepare((int) (0.08 * sr));
+        for (int s = 0; s < kMaxSingers / kTones; ++s) {
+            const int id = t * (kMaxSingers / kTones) + s;
+            auto& m = singerMod[(size_t) t][(size_t) s];
+            m.seed(911u + (unsigned) id * 131u);
+            m.setRate(0.25f + 0.045f * (float) ((id * 7) % 11), fsr);
+            singerBase[(size_t) t][(size_t) s] = 0.008f + 0.037f * (float) ((id * 37) % 29) / 28.0f;
+            // pans spread evenly, interleaved between the chord tones
+            const float u = ((float) ((id * 13) % kMaxSingers) + 0.5f) / (float) kMaxSingers;
+            singerPan[(size_t) t][(size_t) s] = 2.0f * u - 1.0f;
+            singerGain[(size_t) t][(size_t) s] = 0.7f + 0.3f * (float) ((id * 53) % 17) / 16.0f;
+        }
     }
-    dblMod[0].seed(4242u); dblMod[0].setRate(0.7f, fsr);
-    dblMod[1].seed(1717u); dblMod[1].setRate(0.9f, fsr);
-
-    const int ramp = (int) (0.03 * sr);
-    for (auto* s : { &gLead, &gDouble, &gHarm, &gIn, &gOut, &gMix, &gEqWet, &gCompWet, &gEcho, &gRev }) s->setRampLength(ramp);
-
-    eq.reset();
-    deEsser.prepare(fsr);
-    comp.prepare(fsr);
-    echo.prepare(fsr);
-    reverb.prepare(fsr);
+    room.prepare(fsr);
+    room.size = 0.6f; room.damping = 0.45f; room.preDelayMs = 18.0f; room.width = 1.0f;
+    room.update();
+    synth.prepare(sr);
+    talkbox.prepare(sr);
+    bands.prepare(sr);
+    for (auto* s : { &gVoice, &gChoir, &gVoc, &gOut }) s->setRampLength((int) (0.03 * sr));
     limiter.prepare(fsr);
-    lissage.prepare(fsr);
-    leveler.prepare(fsr);
-    velvet.prepare(fsr);
-    lastRevSize = lastRevDamp = -1;
     reset();
 }
 
 void Engine::reset() {
     detector.reset();
-    ring.clear();
     marks.reset();
-    leadVoice.reset();
-    for (auto& v : voices) v.reset();
-    for (auto& c : ctl) c = std::array<GrainControl, kCtl> {};
-    dryDelayL.clear(); dryDelayR.clear(); monoDelay.clear();
-    for (auto& d : voiceDelay) d.clear();
-    leadQuant.reset(); harmQuant.reset(); chromQuant.reset();
-    lastLeadNote = -1000;
-    leadSvf1 = leadSvf2 = 0;
-    leadCorr = 0; noteAge = 0; unvoicedTime = 1.0f;
-    hasPitch = false; lastMidi = 0;
-    voiceShiftSmooth.fill(0); voiceShiftInit.fill(false);
-    voiceGainCtl.fill(0); voiceWasOn.fill(false); voiceTail.fill(0);
-    voiceDelaySmooth.fill(0);
-    dblDelaySmooth.fill(0);
-    leadProcMix = 0; leadVoicedMix = 0; outHint = 0;
-    gLead.reset(1); gDouble.reset(0); gHarm.reset(1); gIn.reset(1); gOut.reset(1); gMix.reset(1);
-    eq.reset(); deEsser.reset(); comp.reset(); echo.reset(); reverb.reset(); limiter.reset();
-    gEqWet.reset(1); gCompWet.reset(1); gEcho.reset(0); gRev.reset(0);
-    lissage.reset(); leveler.reset(); velvet.reset();
-    envIn = envOut = 0;
+    ring.clear();
+    lead.reset();
+    for (auto& t : tones) t.reset();
+    for (auto& c : ctl) c = {};
+    dryDelayL.clear(); dryDelayR.clear();
+    amFollow.reset();
+    std::fill(amRing.begin(), amRing.end(), 0.0f);
+    flatPrev = 0.0f;
+    outHint = 0;
+    lastVoicedMidi = lastBentMidi = 0.0f;
+    for (auto& d : toneDelay) d.clear();
+    for (auto& b : crowdLp) b.reset();
+    choirMix = vocMix = voicedSmooth = 0.0f;
+    synth.reset();
+    talkbox.reset();
+    bands.reset();
+    vocHp.reset();
+    gVoice.reset(1.0f); gChoir.reset(1.0f); gVoc.reset(1.0f); gOut.reset(1.0f);
+    mixSmooth = 1.0f;
+    limiter.reset();
+    envIn = envOut = 0.0f;
+    blockStart = 0;
 }
 
-int Engine::lateGrains() const {
-    int n = leadVoice.lateGrains;
-    for (auto& v : voices) n += v.lateGrains;
-    return n;
+// ------------------------------------------------------------------ modulation helpers
+double Engine::cyclesAt(const LfoParams& l, int64_t t, const EngineParams& p) const {
+    if (l.sync) {
+        const double bpm = p.bpm > 20.0 ? p.bpm : 120.0;
+        // input sample t was fed while the host played around its block's position
+        const double beats = p.ppqAtBlock + (double) (t - blockStart) / sr * bpm / 60.0;
+        const auto& d = divisions()[(size_t) std::clamp(l.division, 0, (int) divisions().size() - 1)];
+        return beats / d.beats;
+    }
+    return (double) t / sr * (double) std::max(0.01f, l.rateHz);
 }
 
-bool Engine::computeHarmonyShift(const EngineParams& p, int vi, float midi, int nScale, int nChrom,
-                                 const int* midiNotes, int numMidiNotes, float& shiftOut) {
-    const VoiceParams& v = p.voices[(size_t) vi];
-    switch (p.mode) {
-        case HarmonyMode::Fixed:
-            shiftOut = (float) v.interval;
-            return true;
-        case HarmonyMode::Scale: {
-            if (nScale < -100) return false;
-            uint16_t mask = transposeMask(scaleMask(p.scale), p.key);
-            int t = stepInMask(nScale, v.interval, mask);
-            shiftOut = (float) (t - nScale) + p.harmonySnap * ((float) nScale - midi);
+float Engine::amAt(int64_t t) const {
+    if (t < 0) return 0.0f;
+    return amRing[(size_t) ((t / 32) & amMask)];
+}
+
+float Engine::modSum(ModTarget target, int64_t t, float markMidi, const EngineParams& p) const {
+    float s = 0.0f;
+    for (const LfoParams* l : { &p.m1, &p.m2 })
+        if (l->on && l->target == target && std::fabs(l->depth) > 1.0e-4f) s += l->depth * lfoValue(*l, cyclesAt(*l, t, p));
+    if (p.am.on && p.am.target == target && std::fabs(p.am.depth) > 1.0e-4f) s += p.am.depth * amAt(t);
+    if (p.pt.on && p.pt.target == target && std::fabs(p.pt.depth) > 1.0e-4f && markMidi > 0.0f)
+        s += p.pt.depth * std::clamp((markMidi - p.pt.centre) / std::max(1.0f, p.pt.range), -1.0f, 1.0f);
+    return s;
+}
+
+// intervals (semitones) of the chord tones on `note`; returns how many tones are distinct voices
+int Engine::chordIntervals(ChoirChord c, float note, const EngineParams& p, int* iv) const {
+    switch (c) {
+        case ChoirChord::Unison:  iv[0] = 0; iv[1] = 0; iv[2] = 0; iv[3] = 0; break;
+        case ChoirChord::Octaves: iv[0] = 0; iv[1] = 12; iv[2] = -12; iv[3] = 0; break;
+        case ChoirChord::Fifth:   iv[0] = 0; iv[1] = 7; iv[2] = -5; iv[3] = 12; break;
+        case ChoirChord::Major:   iv[0] = 0; iv[1] = 4; iv[2] = 7; iv[3] = 12; break;
+        case ChoirChord::Minor:   iv[0] = 0; iv[1] = 3; iv[2] = 7; iv[3] = 12; break;
+        case ChoirChord::Sus4:    iv[0] = 0; iv[1] = 5; iv[2] = 7; iv[3] = 12; break;
+        case ChoirChord::Seventh: iv[0] = 0; iv[1] = 4; iv[2] = 7; iv[3] = 10; break;
+        case ChoirChord::Scale: default: {
+            // a third and a fifth inside the key and scale, on the sung note, plus the octave
+            const uint16_t mask = transposeMask(scaleMask((Scale) std::clamp(p.scale, 0, (int) Scale::Count - 1)), p.key);
+            const int n = nearestInMask(note, mask);
+            iv[0] = 0;
+            iv[1] = stepInMask(n, 2, mask) - n;
+            iv[2] = stepInMask(n, 4, mask) - n;
+            iv[3] = 12;
             break;
         }
-        case HarmonyMode::Chord: {
-            if (nChrom < -100) return false;
-            uint16_t mask = transposeMask(chordMask(p.chord), p.chordRoot);
-            int t = stepInMask(nChrom, v.interval, mask);
-            shiftOut = (float) (t - nChrom) + p.harmonySnap * ((float) nChrom - midi);
-            break;
-        }
-        case HarmonyMode::Midi:
-        default: {
-            if (vi >= numMidiNotes || midi <= 0) return false;
-            float s = (float) midiNotes[vi] - midi;
-            // keep the shift musical: fold extreme shifts by octaves
-            while (s > 24.0f) s -= 12.0f;
-            while (s < -24.0f) s += 12.0f;
-            shiftOut = s;
-            break;
-        }
     }
-    shiftOut = std::clamp(shiftOut, -24.0f, 24.0f);
-    return true;
+    return kTones;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Key detection: Krumhansl-Kessler key profiles correlated with the histogram of sung notes.
-KeyEstimate Engine::estimateKey(const float* h) {
-    static const float major[12] = { 6.35f, 2.23f, 3.48f, 2.33f, 4.38f, 4.09f, 2.52f, 5.19f, 2.39f, 3.66f, 2.29f, 2.88f };
-    static const float minor[12] = { 6.33f, 2.68f, 3.52f, 5.38f, 2.60f, 3.53f, 2.54f, 4.75f, 3.98f, 2.69f, 3.34f, 3.17f };
-    KeyEstimate r;
-    float total = 0;
-    for (int i = 0; i < 12; ++i) total += std::max(0.0f, h[i]);
-    r.seconds = total;
-    if (total < 1.5f) return r;
-    auto pearson = [&](const float* prof, int key) {
-        float mx = 0, my = 0;
-        for (int i = 0; i < 12; ++i) { mx += h[(i + key) % 12]; my += prof[i]; }
-        mx /= 12; my /= 12;
-        float sxy = 0, sxx = 0, syy = 0;
-        for (int i = 0; i < 12; ++i) {
-            float a = h[(i + key) % 12] - mx, b = prof[i] - my;
-            sxy += a * b; sxx += a * a; syy += b * b;
-        }
-        return sxy / std::sqrt(sxx * syy + 1e-12f);
-    };
-    float c[24];
-    int best = 0;
-    for (int k = 0; k < 24; ++k) {
-        c[k] = pearson(k < 12 ? major : minor, k % 12);
-        if (c[k] > c[best]) best = k;
-    }
-    // the relative major/minor uses the same notes: it is not a competitor for the harmonies
-    const int relative = best < 12 ? 12 + (best + 9) % 12 : (best - 12 + 3) % 12;
-    float second = -1;
-    for (int k = 0; k < 24; ++k) if (k != best && k != relative) second = std::max(second, c[k]);
-    r.key = best % 12;
-    r.minor = best >= 12;
-    r.confidence = std::clamp(c[best], 0.0f, 1.0f) * std::clamp(0.35f + (c[best] - second) / 0.2f, 0.0f, 1.0f)
-                   * std::clamp(total / 6.0f, 0.3f, 1.0f);
-    return r;
-}
-
-KeyEstimate Engine::getKeyEstimate() const {
-    float h[12];
-    for (int i = 0; i < 12; ++i) h[i] = keyHist[(size_t) i].load(std::memory_order_relaxed);
-    return estimateKey(h);
-}
-
-// ---------------------------------------------------------------------------------------------
-// Control of every voice for one pitch mark (called once per period, in time order).
-void Engine::controlMark(int64_t k, const PitchMark& m, const EngineParams& p, const int* midiNotes, int numMidiNotes) {
-    const float fsr = (float) sr;
-    const float dt = std::max(1.0f, m.prevSpacing) / fsr;
-    const uint16_t keyMask = transposeMask(scaleMask(p.scale), p.key);
-
-    int nScale = -1000, nChrom = -1000;
-    if (m.voiced) {
-        hasPitch = true;
-        lastMidi = m.midi;
-        nScale = harmQuant.process(m.midi, keyMask);
-        nChrom = chromQuant.process(m.midi, 0xFFF);
-    } else if (hasPitch) {
-        nScale = harmQuant.current; nChrom = chromQuant.current;
-    }
-    detectedMidi.store(m.voiced ? m.midi : 0.0f);
-    detectedVoiced.store(m.voiced);
-
-    // key detection: in-tune, clearly pitched periods count most
-    if (m.voiced && keyListening.load(std::memory_order_relaxed)) {
-        const int nr = (int) std::lround(m.midi);
-        const float dev = std::fabs(m.midi - (float) nr);
-        const float w = dt * std::max(0.0f, 1.0f - 2.5f * dev) * std::clamp((m.clarity - 0.5f) / 0.4f, 0.0f, 1.0f);
-        auto& slot = keyHist[(size_t) (((nr % 12) + 12) % 12)];
-        slot.store(slot.load(std::memory_order_relaxed) + w, std::memory_order_relaxed);
-    }
-
+// ------------------------------------------------------------------ per pitch mark
+void Engine::controlMark(int64_t k, const PitchMark& m, const EngineParams& p) {
     auto& c = ctl[(size_t) (k & (MarkTracker::kCap - 1))];
-
-    // ---- lead: Auto-Tune style pitch correction
-    //  d    = deviation of this period from the target note (semitones)
-    //  vibC = the vibrato part of the sung pitch (pitch minus its 2.5 Hz low-pass), scaled by the
-    //         Vibrato control before correction (100 % = untouched)
-    //  The correction follows the deviation through a one-pole filter whose time constant is the
-    //  retune speed (classic Auto-Tune behaviour: 0 ms = instant / robot, slower = natural).
-    //  "Naturel" slows it down on held notes only; Flex-Tune corrects only near the target note.
-    float leadShift = p.leadPitch;
-    if (m.voiced) {
-        const int target = leadQuant.process(m.midi, keyMask);
-        const bool onset = unvoicedTime > 0.04f;
-        if (onset || std::fabs(m.midi - leadSvf2) > 1.0f) { leadSvf1 = 0; leadSvf2 = m.midi; }
-        else {
-            const float g = std::tan(kPi * 2.5f * std::min(dt, 0.05f)), k2 = 1.41421356f;
-            const float a1 = 1.0f / (1.0f + g * (g + k2)), a2 = g * a1, a3 = g * a2;
-            const float v3 = m.midi - leadSvf2;
-            const float v1 = a1 * leadSvf1 + a2 * v3;
-            const float v2 = leadSvf2 + a2 * leadSvf1 + a3 * v3;
-            leadSvf1 = 2.0f * v1 - leadSvf1;
-            leadSvf2 = 2.0f * v2 - leadSvf2;
+    const int64_t t = (int64_t) m.pos;
+    float shift = std::clamp(p.pitch + 12.0f * modSum(ModTarget::Pitch, t, m.voiced ? m.midi : 0.0f, p), -24.0f, 24.0f);
+    float bent = 0.0f;
+    if (m.voiced && m.midi > 0.0f) {
+        if (p.flatten) {
+            // the whole voice on one note (the pitch knob and the modulations still move it)
+            const float target = p.flattenNote;
+            flatPrev = flatPrev <= 0.0f ? target : flatPrev + (target - flatPrev) * 0.5f;
+            shift += flatPrev - m.midi;
+        } else {
+            flatPrev = 0.0f;
         }
-        const float vibC = std::clamp(m.midi - leadSvf2, -1.0f, 1.0f);
-        const float vibAdd = (std::clamp(p.vibrato, 0.0f, 2.0f) - 1.0f) * vibC;
-
-        if (onset || target != lastLeadNote) noteAge = 0;
-        lastLeadNote = target;
-        unvoicedTime = 0;
-        noteAge += dt;
-
-        const float d = m.midi - (float) target;
-        float w = 1.0f;
-        if (p.flexTune > 0.001f) {
-            const float z = 0.6f - 0.55f * std::clamp(p.flexTune, 0.0f, 1.0f);
-            const float u = std::clamp((std::fabs(d) - z) / 0.25f, 0.0f, 1.0f);
-            w = 1.0f - u * u * (3.0f - 2.0f * u);
-        }
-        const float ct = std::clamp(w * (d + vibAdd), -2.0f, 2.0f);
-        const float held = std::clamp((noteAge - 0.08f) / 0.25f, 0.0f, 1.0f);
-        const float tau = 0.001f * std::max(0.0f, p.retuneMs) + std::clamp(p.tuneHumanize, 0.0f, 1.0f) * held * 0.25f;
-        const float aC = tau > 1.0e-4f ? std::exp(-dt / tau) : 0.0f;
-        leadCorr = onset ? ct : aC * leadCorr + (1.0f - aC) * ct;
-        const float pitchChange = vibAdd - std::clamp(p.correction, 0.0f, 1.0f) * leadCorr;
-        leadShift = p.leadPitch + pitchChange;
-        correctedMidi.store(m.midi + pitchChange);
-    } else {
-        unvoicedTime += dt;
-        correctedMidi.store(0.0f);
+        bent = m.midi + shift;
     }
-    c[0] = { leadShift, 1.0f };
-
-    // ---- harmony voices
-    const float glideA = std::exp(-dt / (0.001f * std::max(p.glideMs, 3.0f)));
-    const float gateUnvoiced = 1.0f - std::clamp(p.sibilanceGate, 0.0f, 1.0f);
-    const float gA = std::exp(-dt / 0.012f);
-    const int stepSamples = std::max(1, (int) std::lround(m.prevSpacing));
-    for (int vi = 0; vi < kNumVoices; ++vi) {
-        const VoiceParams& v = p.voices[(size_t) vi];
-        float shift = 0;
-        const float midiNow = m.voiced ? m.midi : lastMidi;
-        const bool active = v.on && computeHarmonyShift(p, vi, midiNow, nScale, nChrom, midiNotes, numMidiNotes, shift);
-        float& sm = voiceShiftSmooth[(size_t) vi];
-        if (active) {
-            if (!voiceShiftInit[(size_t) vi]) { sm = shift; voiceShiftInit[(size_t) vi] = true; }
-            if (m.voiced) sm = glideA * sm + (1.0f - glideA) * shift;
-        }
-        const float drift = driftPitch[(size_t) vi].advance(stepSamples) * p.humanize * 10.0f; // cents
-        const float gTarget = active ? (m.voiced ? 1.0f : gateUnvoiced) : 0.0f;
-        float& g = voiceGainCtl[(size_t) vi];
-        g = gA * g + (1.0f - gA) * gTarget;
-        if (gTarget == 0.0f && g < 1.0e-4f) g = 0.0f;
-        c[(size_t) vi + 1] = { sm + (v.detuneCents + drift) * 0.01f, g };
-        voiceTargets[vi].store(active && hasPitch ? lastMidi + sm : 0.0f);
+    c[0] = { shift, 1.0f };
+    // crowd tones on the bent note
+    int iv[kTones];
+    chordIntervals(p.choirChord, bent > 0.0f ? bent : 60.0f, p, iv);
+    static const float detune[kTones] = { 0.0f, 0.09f, -0.11f, 0.06f };   // semitones, the people are not perfect
+    for (int j = 0; j < kTones; ++j) {
+        const float h = p.choirHuman;
+        c[(size_t) (1 + j)] = { std::clamp(shift + (float) iv[j] + detune[j] * h, -36.0f, 36.0f), 1.0f };
+        if (m.voiced) choirNotes[j].store(bent > 0.0f ? (float) std::lround(bent) + (float) iv[j] : 0.0f, std::memory_order_relaxed);
     }
 }
 
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------ audio
 void Engine::process(const float* const* in, int numIn, float* const* out, int numOut, int numSamples,
                      const EngineParams& p, const int* midiNotes, int numMidiNotes) {
-    // per-block parameter updates
-    gIn.setTarget(dbToGain(p.inputDb));
-    gOut.setTarget(dbToGain(p.outputDb));
-    gLead.setTarget(p.leadMute ? 0.0f : dbToGain(p.leadLevelDb));
-    gDouble.setTarget(p.doubleLevelDb <= -59.9f ? 0.0f : dbToGain(p.doubleLevelDb));
-    gHarm.setTarget(dbToGain(p.harmonyLevelDb));
-    gMix.setTarget(std::clamp(p.mix, 0.0f, 1.0f));
-
-    eq.hpHz = p.hpfHz; eq.lowDb = p.lowDb; eq.mudDb = p.mudDb; eq.presDb = p.presenceDb; eq.airDb = p.airDb;
-    eq.update((float) sr);
-    deEsser.amount = p.deEss;
-    gEqWet.setTarget(p.eqOn ? 1.0f : 0.0f);
-    lissage.amount = p.smoothOn ? std::clamp(p.smoothAmount, 0.0f, 1.0f) : 0.0f;
-    lissage.finesse = p.smoothFinesse;
-    leveler.amount = p.smoothOn ? std::clamp(p.leveler, 0.0f, 1.0f) : 0.0f;
-    velvet.amount = p.smoothOn ? std::clamp(p.velvet, 0.0f, 1.0f) : 0.0f;
-    // the compressor always runs; its switch crossfades between compressed and uncompressed
-    gCompWet.setTarget(p.compOn ? 1.0f : 0.0f);
-    gEcho.setTarget(p.spaceOn ? std::max(p.echoMix, 0.0f) : 0.0f);
-    gRev.setTarget(p.spaceOn ? std::max(p.reverbMix, 0.0f) : 0.0f);
-    comp.enabled = true; comp.threshDb = p.compThreshDb; comp.ratio = p.compRatio;
-    comp.attackMs = p.compAttackMs; comp.releaseMs = p.compReleaseMs; comp.makeupDb = p.compMakeupDb;
-    comp.update();
-    static const float divisionBeats[] = { 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 2.0f / 3.0f, 1.0f / 3.0f };
-    int di = std::clamp(p.echoDivision, 0, 7);
-    double bpm = p.bpm > 20.0 ? p.bpm : 120.0;
-    echo.setTimeSeconds((float) (60.0 / bpm * divisionBeats[di]));
-    echo.feedback = std::clamp(p.echoFeedback, 0.0f, 0.95f);
-    echo.pingPong = p.echoPingPong ? 1.0f : 0.0f;
-    if (p.reverbSize != lastRevSize || p.reverbDamp != lastRevDamp) {
-        reverb.size = p.reverbSize; reverb.damping = p.reverbDamp;
-        reverb.update();
-        lastRevSize = p.reverbSize; lastRevDamp = p.reverbDamp;
+    blockStart = ring.written;
+    amFollow.set(p.am.attackMs, p.am.releaseMs, (float) sr);
+    gVoice.setTarget(p.voiceOn ? dbToGain(p.voiceDb) : 0.0f);
+    gChoir.setTarget(dbToGain(p.choirDb));
+    gVoc.setTarget(dbToGain(p.vocDb));
+    gOut.setTarget(dbToGain(p.outDb));
+    limiter.enabled = p.limiter;
+    if (std::fabs(room.size - (0.35f + 0.5f * p.choirDistance)) > 0.01f) {
+        room.size = 0.35f + 0.5f * p.choirDistance;
+        room.update();
     }
-    reverb.preDelayMs = p.reverbPreMs;
-    reverb.width = p.reverbWidth;
-    limiter.enabled = p.limiterOn;
-
     int done = 0;
+    float peakIn = 0.0f, peakOut = 0.0f;
     while (done < numSamples) {
         const int n = std::min(64, numSamples - done);
-        // gather input for this chunk (in & out may alias, so copy first)
-        float peakIn = 0;
         for (int i = 0; i < n; ++i) {
-            float g = gIn.next();
-            float l = in[0][done + i] * g;
-            float r = (numIn > 1 ? in[1][done + i] : in[0][done + i]) * g;
+            const float l = in[0][done + i];
+            const float r = numIn > 1 ? in[1][done + i] : l;
             dryL[(size_t) i] = l; dryR[(size_t) i] = r;
             monoIn[(size_t) i] = numIn > 1 ? 0.5f * (l + r) : l;
             peakIn = std::max(peakIn, std::max(std::fabs(l), std::fabs(r)));
         }
-        envIn = std::max(peakIn, envIn * 0.97f);
         processChunk(n, p, midiNotes, numMidiNotes);
         for (int i = 0; i < n; ++i) {
-            if (numOut > 1) {
-                out[0][done + i] = busL[(size_t) i];
-                out[1][done + i] = busR[(size_t) i];
-            } else {
-                out[0][done + i] = 0.5f * (busL[(size_t) i] + busR[(size_t) i]);
-            }
+            float l = busL[(size_t) i], r = busR[(size_t) i];
+            limiter.process(l, r);
+            if (!std::isfinite(l) || !std::isfinite(r)) { l = r = 0.0f; }
+            peakOut = std::max(peakOut, std::max(std::fabs(l), std::fabs(r)));
+            if (numOut > 1) { out[0][done + i] = l; out[1][done + i] = r; }
+            else out[0][done + i] = 0.5f * (l + r);
         }
         done += n;
     }
+    const float decay = std::exp(-(float) numSamples / (0.3f * (float) sr));
+    envIn = std::max(peakIn, envIn * decay);
+    envOut = std::max(peakOut, envOut * decay);
     meterIn.store(gainToDb(envIn));
     meterOut.store(gainToDb(envOut));
-    meterGr.store(comp.lastGrDb * gCompWet.current);
-    meterDeEss.store(deEsser.lastGrDb * gEqWet.current);
-    meterSmooth.store(lissage.lastGrDb);
-    meterLeveler.store(leveler.lastGainDb);
-    for (int k = 0; k < ResonanceSuppressor::kBands; ++k) meterBands[(size_t) k].store(lissage.bandCutDb(k));
 }
 
 void Engine::processChunk(int n, const EngineParams& p, const int* midiNotes, int numMidiNotes) {
     const float fsr = (float) sr;
     const float* mono = monoIn.data();
-
-    if (keyResetPending.exchange(false))
-        for (auto& h : keyHist) h.store(0.0f);
-
-    for (int vi = 0; vi < kNumVoices; ++vi) {
-        const bool on = p.voices[(size_t) vi].on;
-        if (on && !voiceWasOn[(size_t) vi]) { voices[(size_t) vi].reset(); voiceShiftInit[(size_t) vi] = false; }
-        voiceTail[(size_t) vi] = on ? latency + 4096 : std::max(0, voiceTail[(size_t) vi] - n);
-        voiceWasOn[(size_t) vi] = on;
+    // AM follower on the input, stored by input time
+    for (int i = 0; i < n; ++i) {
+        amFollow.push(mono[i]);
+        const int64_t t = ring.written + i;
+        if ((t & 31) == 31) amRing[(size_t) ((t / 32) & amMask)] = amFollow.value(p.am.sensitivity);
     }
-
-    // ---- analysis: one pitch mark per period, each one controlled as soon as it exists
+    // analysis: one mark per period, each controlled as soon as it exists
     ring.push(mono, n);
     detector.push(mono, n);
-    marks.run(ring, detector, [&](int64_t k, const PitchMark& m) { controlMark(k, m, p, midiNotes, numMidiNotes); });
+    marks.run(ring, detector, [&](int64_t k, const PitchMark& m) { controlMark(k, m, p); });
 
-    const int64_t o = ring.written - n - latency; // input time of this chunk's first output sample
+    const int64_t o = ring.written - n - latency;   // input time of this chunk's first output sample
     auto ctlOf = [this](int idx) {
         return [this, idx](int64_t k) { return ctl[(size_t) (k & (MarkTracker::kCap - 1))][(size_t) idx]; };
     };
 
-    // ---- lead: pitch correction + voice changer
-    const bool needLead = p.correction > 0.001f || std::fabs(p.leadPitch) > 0.001f || std::fabs(p.leadFormant) > 0.001f
-                          || std::fabs(p.vibrato - 1.0f) > 0.005f;
-    const float procStep = (float) n / (0.03f * fsr);
-    const float pm0 = leadProcMix;
-    const float pm1 = needLead ? std::min(1.0f, leadProcMix + procStep) : std::max(0.0f, leadProcMix - procStep);
-    leadProcMix = pm1;
-    if (needLead || pm0 > 0.0f) {
-        leadVoice.render(o, n, marks, ring, std::exp2(p.leadFormant / 12.0f), ctlOf(0), leadOut.data());
-    } else {
-        if (leadVoice.isStarted()) leadVoice.reset();
-        std::fill(leadOut.begin(), leadOut.begin() + n, 0.0f);
-    }
-    // consonants and breaths are passed through untouched (unless the formants are shifted)
-    float lv0 = leadVoicedMix, lv1 = lv0;
+    // pitch near the output (PT on formant / mix, vocoder following the voice)
+    bool voicedOut = false;
+    float markMidi = 0.0f, markShift = 0.0f;
     {
-        bool voicedOut = false;
         const int64_t cnt = marks.size();
         if (cnt > 0) {
             const double t = (double) o + 0.5 * n;
             int64_t k = std::clamp(outHint, marks.oldest(), cnt - 1);
             while (k + 1 < cnt && std::fabs(marks[k + 1].pos - t) <= std::fabs(marks[k].pos - t)) ++k;
             outHint = k;
-            voicedOut = marks[k].voiced;
-        }
-        const float target = (voicedOut || std::fabs(p.leadFormant) > 0.01f) ? 1.0f : 0.0f;
-        const float step = (float) n / (0.006f * fsr);
-        lv1 = target > lv0 ? std::min(target, lv0 + step) : std::max(target, lv0 - step);
-        leadVoicedMix = lv1;
-    }
-
-    // ---- harmony voices
-    std::fill(busL.begin(), busL.begin() + n, 0.0f);
-    std::fill(busR.begin(), busR.begin() + n, 0.0f);
-    for (int vi = 0; vi < kNumVoices; ++vi) {
-        const VoiceParams& v = p.voices[(size_t) vi];
-        if (!v.on && voiceTail[(size_t) vi] <= 0) {
-            if (voices[(size_t) vi].isStarted()) voices[(size_t) vi].reset();
-            continue;
-        }
-        voices[(size_t) vi].render(o, n, marks, ring, std::exp2(v.formant / 12.0f), ctlOf(vi + 1), voiceOut.data());
-
-        // timing humanisation + delay
-        float tdrift = 0.5f + 0.5f * driftTime[(size_t) vi].advance(n);
-        float delayTarget = (v.delayMs + p.humanize * 14.0f * tdrift) * 0.001f * fsr + 2.0f;
-        float& ds = voiceDelaySmooth[(size_t) vi];
-        if (ds <= 0.0f) ds = delayTarget;
-
-        const float level = dbToGain(v.levelDb);
-        const float pan = std::clamp(v.pan, -1.0f, 1.0f);
-        const float pl = std::cos((pan + 1.0f) * kPi * 0.25f) * level, pr = std::sin((pan + 1.0f) * kPi * 0.25f) * level;
-        auto& dl = voiceDelay[(size_t) vi];
-        const float dA = std::exp(-1.0f / (0.08f * fsr));
-        for (int i = 0; i < n; ++i) {
-            dl.push(voiceOut[(size_t) i]);
-            ds = dA * ds + (1.0f - dA) * delayTarget;
-            const float y = dl.read(ds);
-            busL[(size_t) i] += y * pl;
-            busR[(size_t) i] += y * pr;
-        }
-    }
-
-    // ---- lead / doubles / mix
-    const float tight = std::clamp(p.doubleTightness, 0.0f, 1.0f);
-    const float baseMs[2] = { 9.0f + 22.0f * (1.0f - tight), 13.0f + 26.0f * (1.0f - tight) };
-    const float modRate[2] = { 0.7f, 0.9f };
-    float dblTarget[2];
-    for (int k = 0; k < 2; ++k) {
-        // modulation depth giving roughly `doubleDetune` cents of pitch deviation
-        float depth = (std::max(p.doubleDetune, 0.0f) / 1731.0f) * fsr / (kPi * modRate[k]);
-        dblTarget[k] = (float) latency + baseMs[k] * 0.001f * fsr + depth * (1.0f + dblMod[(size_t) k].advance(n));
-        if (dblDelaySmooth[(size_t) k] <= 0.0f) dblDelaySmooth[(size_t) k] = dblTarget[k];
-    }
-    const float width = std::clamp(p.doubleWidth, 0.0f, 1.0f);
-    const float dPanL[2] = { std::cos((1.0f - width) * kPi * 0.25f), std::cos((1.0f + width) * kPi * 0.25f) };
-    const float dPanR[2] = { std::sin((1.0f - width) * kPi * 0.25f), std::sin((1.0f + width) * kPi * 0.25f) };
-    const float dsA = std::exp(-1.0f / (0.05f * fsr));
-
-    float peakOut = 0;
-    for (int i = 0; i < n; ++i) {
-        const float t = (float) (i + 1) / (float) n;
-        dryDelayL.push(dryL[(size_t) i]);
-        dryDelayR.push(dryR[(size_t) i]);
-        monoDelay.push(mono[i]);
-        const float dl = dryDelayL.readInt(latency + 1), dr = dryDelayR.readInt(latency + 1);
-        const float pm = (pm0 + (pm1 - pm0) * t) * (lv0 + (lv1 - lv0) * t);
-        const float lo = leadOut[(size_t) i];
-        const float leadL = dl * (1.0f - pm) + lo * pm;
-        const float leadR = dr * (1.0f - pm) + lo * pm;
-        const float gl = gLead.next();
-
-        float dblL = 0, dblR = 0;
-        const float gd = gDouble.next();
-        if (gd > 0.0f) {
-            for (int k = 0; k < 2; ++k) {
-                dblDelaySmooth[(size_t) k] = dsA * dblDelaySmooth[(size_t) k] + (1.0f - dsA) * dblTarget[k];
-                const float y = monoDelay.read(dblDelaySmooth[(size_t) k]);
-                dblL += y * dPanL[k];
-                dblR += y * dPanR[k];
+            const PitchMark& m = marks[k];
+            if (m.voiced && m.midi > 0.0f) {
+                voicedOut = true;
+                markMidi = m.midi;
+                markShift = ctl[(size_t) (k & (MarkTracker::kCap - 1))][0].shift;
+                lastVoicedMidi = markMidi;
+                lastBentMidi = markMidi + markShift;
             }
         }
-        const float gh = gHarm.next();
-        float L = leadL * gl + dblL * gd + busL[(size_t) i] * gh;
-        float R = leadR * gl + dblR * gd + busR[(size_t) i] * gh;
-
-        // mixing chain
-        // EQ + de-esser (crossfaded by the section switch)
-        {
-            float wL = eq.process(0, L), wR = eq.process(1, R);
-            deEsser.process(wL, wR);
-            const float w = gEqWet.next();
-            L += (wL - L) * w;
-            R += (wR - R) * w;
-        }
-        // voice smoothing: anti-resonances, then the rider evens the level before the compressor
-        lissage.process(L, R);
-        leveler.process(L, R);
-        {
-            const float mk = Compressor::dbToGainFast(p.compMakeupDb);
-            float cL = L, cR = R;
-            comp.process(cL, cR);
-            const float w = gCompWet.next();
-            L = L * mk + (cL - L * mk) * w;
-            R = R * mk + (cR - R * mk) * w;
-        }
-        velvet.process(L, R);
-        float eL = 0, eR = 0, rL = 0, rR = 0;
-        const float ge = gEcho.next(), gr = gRev.next();
-        if (ge > 0.0005f || gEcho.isSmoothing()) echo.process(L, R, eL, eR);
-        if (gr > 0.0005f || gRev.isSmoothing()) reverb.process(L, R, rL, rR);
-        L += eL * ge + rL * gr;
-        R += eR * ge + rR * gr;
-
-        const float mx = gMix.next();
-        L = dl * (1.0f - mx) + L * mx;
-        R = dr * (1.0f - mx) + R * mx;
-        const float go = gOut.next();
-        L *= go; R *= go;
-        limiter.process(L, R);
-        busL[(size_t) i] = L;
-        busR[(size_t) i] = R;
-        peakOut = std::max(peakOut, std::max(std::fabs(L), std::fabs(R)));
     }
-    envOut = std::max(peakOut, envOut * 0.97f);
+    const float vTarget = voicedOut ? 1.0f : 0.0f;
+    voicedSmooth += (vTarget - voicedSmooth) * std::min(1.0f, (float) n / (0.008f * fsr));
+
+    // ---- bent voice
+    const float fMod = 12.0f * modSum(ModTarget::Formant, o, markMidi, p);
+    const float formantSt = std::clamp(p.formant + fMod, -12.0f, 12.0f);
+    lead.render(o, n, marks, ring, std::exp2(formantSt / 12.0f), ctlOf(0), leadOut.data());
+
+    // ---- mix (modulated), output levels
+    const float mixT = std::clamp(p.mix + modSum(ModTarget::Mix, o, markMidi, p), 0.0f, 1.0f);
+    const float mix0 = mixSmooth;
+    mixSmooth += (mixT - mixSmooth) * std::min(1.0f, (float) n / (0.01f * fsr));
+    const float choirModDb = 24.0f * modSum(ModTarget::Choir, o, markMidi, p);
+    const float vocModDb = 24.0f * modSum(ModTarget::Vocoder, o, markMidi, p);
+
+    for (int i = 0; i < n; ++i) {
+        // the dry signal, delayed like everything else
+        dryDelayL.push(dryL[(size_t) i]);
+        dryDelayR.push(dryR[(size_t) i]);
+        dryL[(size_t) i] = dryDelayL.readInt(latency + 1);
+        dryR[(size_t) i] = dryDelayR.readInt(latency + 1);
+        const float gv = gVoice.next();
+        busL[(size_t) i] = leadOut[(size_t) i] * gv;
+        busR[(size_t) i] = busL[(size_t) i];
+    }
+
+    // ---- crowd
+    const float cTarget = p.choirOn ? 1.0f : 0.0f;
+    const float c0 = choirMix;
+    choirMix += (cTarget - choirMix) * std::min(1.0f, (float) n / (0.03f * fsr));
+    if (p.choirOn || c0 > 1.0e-4f) {
+        const int singersPerTone = std::clamp(p.choirSingers, 4, kMaxSingers) / kTones;
+        const float norm = 1.0f / std::sqrt((float) (singersPerTone * kTones));
+        static const float toneFormant[kTones] = { 0.0f, 0.7f, -0.8f, 0.35f };
+        const float cg = dbToGain(p.choirDb + choirModDb) / dbToGain(p.choirDb);
+        std::array<float, 64> cl {}, cr {};
+        for (int j = 0; j < kTones; ++j) {
+            const float fj = std::clamp(formantSt + toneFormant[j] * p.choirHuman * 1.5f, -12.0f, 12.0f);
+            tones[(size_t) j].render(o, n, marks, ring, std::exp2(fj / 12.0f), ctlOf(1 + j), toneOut.data());
+            auto& dl = toneDelay[(size_t) j];
+            for (int i = 0; i < n; ++i) dl.push(toneOut[(size_t) i]);
+            for (int s = 0; s < singersPerTone; ++s) {
+                auto& mod = singerMod[(size_t) j][(size_t) s];
+                const float w = mod.advance(n);                       // -1..1, slow
+                const float base = singerBase[(size_t) j][(size_t) s] * (0.35f + 0.65f * p.choirHuman);
+                const float dSamples = (0.004f + base + 0.0025f * p.choirHuman * w) * fsr;
+                const float pan = singerPan[(size_t) j][(size_t) s] * p.choirWidth;
+                const float gl = std::sqrt(0.5f * (1.0f - pan)), gr = std::sqrt(0.5f * (1.0f + pan));
+                const float g = singerGain[(size_t) j][(size_t) s] * norm;
+                for (int i = 0; i < n; ++i) {
+                    // read back in the delay line: older for the earlier samples of the chunk
+                    const float v = dl.read(dSamples + (float) (n - i)) * g;
+                    cl[(size_t) i] += v * gl;
+                    cr[(size_t) i] += v * gr;
+                }
+            }
+        }
+        const float lpHz = 12000.0f - 7000.0f * p.choirDistance;
+        crowdLp[0].set(Biquad::LowPass, lpHz, 0.7f, 0, fsr);
+        crowdLp[1].set(Biquad::LowPass, lpHz, 0.7f, 0, fsr);
+        for (int i = 0; i < n; ++i) {
+            const float a = c0 + (choirMix - c0) * (float) (i + 1) / (float) n;
+            float l = crowdLp[0].process(cl[(size_t) i]), r = crowdLp[1].process(cr[(size_t) i]);
+            float rl = 0, rr = 0;
+            room.process(l, r, rl, rr);
+            const float wet = p.choirDistance;
+            const float g = gChoir.next() * cg * a * 1.4f;
+            busL[(size_t) i] += (l * (1.0f - 0.5f * wet) + rl * wet * 1.2f) * g;
+            busR[(size_t) i] += (r * (1.0f - 0.5f * wet) + rr * wet * 1.2f) * g;
+        }
+    } else {
+        for (auto& t : tones) if (t.isStarted()) t.reset();
+        for (int i = 0; i < n; ++i) gChoir.next();
+    }
+
+    // ---- vocoder / talkbox
+    const float vT = p.vocOn ? 1.0f : 0.0f;
+    const float v0 = vocMix;
+    vocMix += (vT - vocMix) * std::min(1.0f, (float) n / (0.03f * fsr));
+    if (p.vocOn || v0 > 1.0e-4f) {
+        // notes of the carrier
+        float notes[CarrierSynth::kVoices];
+        int count = 0;
+        const int oct = 12 * std::clamp(p.vocOctave, -2, 1);
+        if (p.vocSource == VocSource::Midi && numMidiNotes > 0) {
+            for (int i = 0; i < numMidiNotes && count < CarrierSynth::kVoices; ++i) notes[count++] = (float) (midiNotes[i] + oct);
+        } else if (lastBentMidi > 0.0f) {
+            // the note being sung (after Hauteur / Flatten), on the key's notes
+            const uint16_t mask = transposeMask(scaleMask((Scale) std::clamp(p.scale, 0, (int) Scale::Count - 1)), p.key);
+            const float root = (float) nearestInMask(lastBentMidi, mask) + (float) oct;
+            notes[count++] = root;
+            if (p.vocSource == VocSource::Chord) {
+                int iv[kTones];
+                chordIntervals(p.vocChord == ChoirChord::Unison ? ChoirChord::Major : p.vocChord, root, p, iv);
+                for (int j = 1; j < kTones && count < CarrierSynth::kVoices; ++j)
+                    if (iv[j] != 0 && iv[j] != 12) notes[count++] = root + (float) iv[j];
+                notes[count++] = root - 12.0f;                 // a bass under the chord
+            }
+        }
+        synth.setNotes(notes, count, p.vocGlideMs);
+        vocPlaying.store(synth.playing());
+        // the voice around this chunk, for the mouth
+        const int64_t c = o + n / 2 - Talkbox::kWin / 2;
+        for (int i = 0; i < Talkbox::kWin; ++i) vocWin[(size_t) i] = c + i >= 0 ? ring.at(c + i) : 0.0f;
+        if (p.vocType == VocType::Talkbox) talkbox.analyse(vocWin.data());
+        vocHp.set(Biquad::HighPass, 3500.0f, 0.7f, 0, fsr);
+        const float vg = dbToGain(p.vocDb + vocModDb) / dbToGain(p.vocDb);
+        for (int i = 0; i < n; ++i) {
+            const float carrier = synth.next(p.vocTimbre, p.vocDetune);
+            noiseState = noiseState * 1664525u + 1013904223u;
+            const float noise = ((float) (noiseState >> 9) / 4194304.0f - 1.0f) * p.vocSibilance;
+            const float vs = voicedSmooth;
+            const float voice = o + i >= 0 ? ring.at(o + i) : 0.0f;
+            float y = 0.0f;
+            if (p.vocType == VocType::Talkbox) y = 0.55f * talkbox.process(carrier, noise, vs, (float) (i + 1) / (float) n);
+            else y = bands.process(voice, carrier, noise, vs);
+            // consonants: a touch of the real "s" so the words stay clear
+            y += vocHp.process(voice) * (1.0f - vs) * p.vocSibilance * 0.8f;
+            const float a = v0 + (vocMix - v0) * (float) (i + 1) / (float) n;
+            const float g = gVoc.next() * vg * a;
+            busL[(size_t) i] += y * g;
+            busR[(size_t) i] += y * g;
+        }
+    } else {
+        synth.setNotes(nullptr, 0, 0.0f);
+        vocPlaying.store(0);
+        for (int i = 0; i < n; ++i) gVoc.next();
+    }
+
+    // ---- dry / wet, output
+    for (int i = 0; i < n; ++i) {
+        const float m = mix0 + (mixSmooth - mix0) * (float) (i + 1) / (float) n;
+        const float dl = dryL[(size_t) i], dr = dryR[(size_t) i];
+        const float g = gOut.next();
+        busL[(size_t) i] = (dl * (1.0f - m) + busL[(size_t) i] * m) * g;
+        busR[(size_t) i] = (dr * (1.0f - m) + busR[(size_t) i] * m) * g;
+    }
+
+    // display values
+    sungMidi.store(voicedOut ? markMidi : 0.0f);
+    outMidi.store(voicedOut ? markMidi + markShift : 0.0f);
+    pitchNow.store(markShift);
+    formantNow.store(formantSt);
+    mixNow.store(mixSmooth);
+    modNow[0].store(p.m1.on ? lfoValue(p.m1, cyclesAt(p.m1, o, p)) : 0.0f);
+    modNow[1].store(p.m2.on ? lfoValue(p.m2, cyclesAt(p.m2, o, p)) : 0.0f);
+    modNow[2].store(p.am.on ? amAt(o) : 0.0f);
+    modNow[3].store(p.pt.on && markMidi > 0 ? std::clamp((markMidi - p.pt.centre) / std::max(1.0f, p.pt.range), -1.0f, 1.0f) : 0.0f);
 }
 
-} // namespace koravox
+} // namespace kossam

@@ -1,187 +1,95 @@
+// Koddé e Kossam — editor (French UI). Family look (brushed metal, screws, Sahel band, raised 3D
+// knobs) in bordeaux and gold; layout in the spirit of a voice bender: two big knobs (Hauteur,
+// Formant) on gold sockets, Flatten on the left, Mix on the right, and below them the tabs
+// M1 · M2 · AM · PT · VOCODEUR · FOULE.
 #pragma once
-#include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
-#include "Updater.h"
+#include "../ui/Style.h"
+#include <array>
+#include <memory>
 
-// KoraVox 2 — a studio pitch-correction look: deep slate panels, glowing blue arcs, large flat knobs,
-// a central pitch display and a keyboard of the scale, on three pages (Autotune, Harmonie, Mixage),
-// at the size of a classic pitch-correction plugin window. Made By Diagnostic Music (Khus).
-namespace kvui {
+namespace kui {
 
-namespace colours {
-const juce::Colour bg       { 0xff0f1216 };
-const juce::Colour shell    { 0xff151a20 };
-const juce::Colour panel    { 0xff1b2129 };
-const juce::Colour panelHi  { 0xff222a33 };
-const juce::Colour line     { 0xff2b343f };
-const juce::Colour border   { 0xff323c48 };
-const juce::Colour bevel    { 0xff44505e };
-const juce::Colour text     { 0xffe9eef4 };
-const juce::Colour muted    { 0xffa9b4c2 };
-const juce::Colour dim      { 0xff6f7c8c };
-const juce::Colour accent   { 0xff3ec3ff }; // electric blue
-const juce::Colour accent2  { 0xff2f6dff }; // deep blue
-const juce::Colour teal     { 0xff43e0c4 };
-const juce::Colour amber    { 0xffffb547 };
-const juce::Colour red      { 0xffff6470 };
-}
+using kossam::ui::Knob;
+namespace colours = kossam::ui::colours;
 
-class LookAndFeel : public juce::LookAndFeel_V4 {
-public:
-    LookAndFeel();
-    void drawRotarySlider(juce::Graphics&, int x, int y, int w, int h, float pos, float start, float end, juce::Slider&) override;
-    void drawToggleButton(juce::Graphics&, juce::ToggleButton&, bool highlighted, bool down) override;
-    void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour&, bool highlighted, bool down) override;
-    void drawButtonText(juce::Graphics&, juce::TextButton&, bool highlighted, bool down) override;
-    void drawComboBox(juce::Graphics&, int w, int h, bool down, int bx, int by, int bw, int bh, juce::ComboBox&) override;
-    void positionComboBoxText(juce::ComboBox&, juce::Label&) override;
-    juce::Font getComboBoxFont(juce::ComboBox&) override { return juce::Font(juce::FontOptions(12.5f)); }
-    juce::Font getPopupMenuFont() override { return juce::Font(juce::FontOptions(14.0f)); }
-    juce::Font getTextButtonFont(juce::TextButton&, int) override { return juce::Font(juce::FontOptions(12.5f)); }
-    juce::Label* createSliderTextBox(juce::Slider&) override;
-    void drawTooltip(juce::Graphics&, const juce::String& text, int width, int height) override;
-    void drawPopupMenuBackground(juce::Graphics&, int width, int height) override;
-};
-
-class Knob : public juce::Component {
-public:
-    Knob(juce::AudioProcessorValueTreeState& s, const juce::String& paramId, const juce::String& label, bool small = false);
-    void resized() override;
-    void setBig(bool b) { big = b; slider.getProperties().set("big", b); resized(); }
-    juce::Slider slider;
-    juce::Label label;
-    bool small = false, big = false;
-private:
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> att;
-};
-
+// a switch bound to a parameter
 class Toggle : public juce::Component {
 public:
-    Toggle(juce::AudioProcessorValueTreeState& s, const juce::String& paramId, const juce::String& text,
-           const juce::String& style = "pill");
+    Toggle(juce::AudioProcessorValueTreeState& st, const juce::String& id, const juce::String& text, const juce::String& style = "power");
     void resized() override { button.setBounds(getLocalBounds()); }
     juce::ToggleButton button;
 private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> att;
 };
 
+// a combo box bound to a choice / int parameter, with its caption above
 class Choice : public juce::Component {
 public:
-    Choice(juce::AudioProcessorValueTreeState& s, const juce::String& paramId, const juce::String& label);
+    Choice(juce::AudioProcessorValueTreeState& st, const juce::String& id, const juce::String& caption,
+           const juce::StringArray& itemsOverride = {});
     void resized() override;
+    void paint(juce::Graphics&) override;
     juce::ComboBox box;
-    juce::Label label;
+    juce::String caption;
 private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> att;
 };
 
-struct Meter : public juce::Component {
-    enum Kind { Level, Reduction };
-    Kind kind = Level;
-    bool vertical = false;
-    float levelDb = -100, shown = -100;
-    juce::String caption;
-    void setLevel(float db) {
-        levelDb = db;
-        const float next = kind == Level ? std::max(db, shown - 1.5f) : db;
-        if (std::abs(next - shown) > 0.05f) { shown = next; repaint(); }
-    }
-    void paint(juce::Graphics&) override;
-};
-
-struct SmoothDisplay : public juce::Component {
-    std::array<float, 13> cuts {};
-    float levelerDb = 0.0f;
-    bool active = true;
-    void paint(juce::Graphics&) override;
-};
-
-// the central display: sung note, corrected note, deviation meter, the pitch over the last seconds,
-// and a keyboard showing the notes of the key and scale
-class PitchView : public juce::Component {
+// 16 bars, drawn and dragged like a step sequencer (bipolar, -1..1)
+class StepEditor : public juce::Component, private juce::Timer {
 public:
-    void push(float sungMidi, float correctedMidi, uint16_t scaleMask, bool active);
+    StepEditor(KossamProcessor& p, const char* mod);
+    ~StepEditor() override;
     void paint(juce::Graphics&) override;
-private:
-    static constexpr int kHistory = 240;           // 8 s at 30 frames per second
-    std::array<float, kHistory> sung {}, tuned {};
-    int write = 0, count = 0;
-    float lastSung = 0, lastTuned = 0, centre = 60.0f;
-    uint16_t mask = 0xfff;
-    bool on = true;
-};
-
-class VoiceStrip : public juce::Component {
-public:
-    VoiceStrip(KoraVoxProcessor& p, int index);
-    void resized() override;
-    void paint(juce::Graphics&) override;
-    void refresh(int mode, float targetMidi);
     void mouseDown(const juce::MouseEvent&) override;
-    void paintOverChildren(juce::Graphics&) override;
-    int index() const { return idx; }
-    bool isActive() const { return on.button.getToggleState(); }
-    void activate();            // switches the voice on (and the choir, if it was off)
-    static constexpr int headerH = 26;
+    void mouseDrag(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
 private:
-    KoraVoxProcessor& proc;
-    int idx;
-    Toggle on;
-    Knob interval, level, pan, formant, detune, delay;
-    juce::Label target;
-    int lastMode = -1;
-    bool lastActive = true;
+    void timerCallback() override { repaint(); }
+    void setFrom(juce::Point<float> p);
+    juce::Rectangle<float> area() const { return getLocalBounds().toFloat().reduced(6.0f, 6.0f); }
+    KossamProcessor& proc;
+    juce::String mod;
+    int lastStep = -1;
+    std::array<bool, 16> touching {};
 };
 
-// a panel with a title bar and, for a switchable section, an "Actif" switch
-class Module : public juce::Component {
+// the curve of an LFO, and where it is now
+class LfoView : public juce::Component, private juce::Timer {
 public:
-    Module(int id, const juce::String& title, const juce::String& eyebrow);
+    LfoView(KossamProcessor& p, const char* mod, int slot);
+    ~LfoView() override;
     void paint(juce::Graphics&) override;
-    void paintOverChildren(juce::Graphics&) override;
-    void resized() override;
-    void setPower(std::unique_ptr<Toggle> t);
-    void setPowered(bool on);
-    juce::Rectangle<int> body() const { return getLocalBounds().withTrimmedTop(titleH).reduced(12, 6); }
-
-    const int id;
-    const juce::String title, eyebrow;
-    std::function<void(juce::Rectangle<int> body)> layout;
-    static constexpr int titleH = 32;
-    bool isPowered() const { return powered; }
-
 private:
-    std::unique_ptr<Toggle> power;
-    bool powered = true;
+    void timerCallback() override { repaint(); }
+    KossamProcessor& proc;
+    juce::String mod;
+    int slot;
 };
 
 class Content : public juce::Component, private juce::Timer {
 public:
-    explicit Content(KoraVoxProcessor&);
+    explicit Content(KossamProcessor& p);
     ~Content() override;
     void paint(juce::Graphics&) override;
+    void paintOverChildren(juce::Graphics&) override;
     void resized() override;
 
-    enum ModuleId { Display, Tune, Lead, Double, Choir, Voices, Smooth, Eq, Comp, Space, Out, NumModules };
-    enum Page { AutotunePage, HarmonyPage, MixPage, NumPages };
+    enum Tab { M1 = 0, M2, AM, PT, Vocoder, Choir, NumTabs };
+    void showTab(int t);
+    int currentTab() const { return tab; }
+    Knob& pitchKnob() { return pitch; }
+    Knob& formantKnob() { return formant; }
+    juce::Component* page(int t) { return pages[(size_t) t].get(); }
+    juce::TextButton& tabButton(int t) { return tabs[(size_t) t]; }
 
-    // what the window remembers with the project: the page shown and the window size
-    struct Layout {
-        int page = AutotunePage;
-        float scale = 0.0f;                              // window scale (0 = automatic)
-        juce::String toString() const;
-        static Layout fromString(const juce::String&);
-    };
-    Layout layout;
+    static constexpr int W = 980, H = 640, headerH = 58, bandH = 12, footerH = 22;
+
+    // window size memory
+    float scaleMemory = 0.0f;
+    std::function<void(float)> onScaleRestored;
     void setScaleMemory(float s);
-    void showPage(int page);
-    int currentPage() const { return layout.page; }
-    Module* module(int id) { return modules[(size_t) id].get(); }
-    juce::TextButton& pageButton(int p) { return pageTabs[(size_t) p]; }
-    static int pageOf(int moduleId);
-    std::function<void(float)> onScaleRestored;      // a project brought back its window size
-
-    static constexpr int W = 1000, H = 640, headerH = 56, rowY = 56, rowH = 58, pageY = 120, footerH = 24, gap = 10;
 
 private:
     void timerCallback() override;
@@ -190,83 +98,62 @@ private:
     void stepPreset(int delta);
     void savePreset();
     void loadPresetFile();
-    void updateClicked();
     void refreshUpdateButton();
-    void keyDetectClicked();
-    void refreshKeyDetect();
+    void updateClicked();
+    void refreshFine();
+    juce::Rectangle<int> benderArea() const { return { 10, headerH + bandH + 8, W - 20, 300 }; }
+    juce::Rectangle<int> tabsArea() const { return { 10, headerH + bandH + 8 + 300 + 10, W - 20, H - footerH - 8 - (headerH + bandH + 8 + 300 + 10) }; }
 
-    void buildModules();
-    void layoutChrome();
-    void layoutPages();
-    void layoutChanged();
+    KossamProcessor& proc;
+    juce::SharedResourcePointer<Updater> updater;
+    int tab = Vocoder;
 
-    KoraVoxProcessor& proc;
-
+    // header
     juce::ComboBox presetBox;
     juce::TextButton prevBtn { juce::String::fromUTF8("‹") }, nextBtn { juce::String::fromUTF8("›") },
-                     saveBtn { "Enregistrer" }, loadBtn { "Ouvrir" };
-    juce::TextButton updateBtn;
-    juce::TooltipWindow tooltips { this, 600 };
-    juce::SharedResourcePointer<Updater> updater; // shared by all KoraVox instances
-    Updater::State lastUpdateState = Updater::State::Idle;
-    Meter inMeter, outMeter, grMeter, outBar;
-    juce::Array<juce::File> userPresets;
+                     saveBtn { "Enregistrer" }, loadBtn { "Ouvrir" }, updateBtn;
+
+    // bender
+    Knob pitch { Knob::Big }, formant { Knob::Big }, mix { Knob::Big };
+    Knob voiceLvl { Knob::Small }, outLvl { Knob::Small };
+    Toggle flatten, link, fine, voiceOn, limiter;
+    Choice flatNote;
+    float linkStartPitch = 0, linkStartFormant = 0;
+    int linkLead = 0;            // 1: Hauteur is dragged, 2: Formant is dragged
+    bool lastFine = false;
+
+    // tabs
+    std::array<juce::TextButton, NumTabs> tabs;
+    std::array<std::unique_ptr<juce::Component>, NumTabs> pages;
+    struct ModPage;
+    struct AmPage;
+    struct PtPage;
+    struct VocPage;
+    struct ChoirPage;
+
     std::unique_ptr<juce::FileChooser> chooser;
-    bool signal = false;
-
-    std::array<juce::TextButton, NumPages> pageTabs;
-
-    Choice key, scale, mode, chordRoot, chordType;
-    juce::Label noteDisplay, noteCaption;
-    juce::TextButton keyDetectBtn;
-    juce::Label keyStatus;
-    juce::String keyResult;          // last applied / failed result, shown while not listening
-
-    PitchView pitchView;
-    Knob correction, retune, tuneHuman, flexTune, tuneVib, leadPitch, leadFormant, leadLevel;
-    Toggle leadMute;
-    juce::Label tunedCaption, tunedDisplay;
-
-    Knob dblLevel, dblWidth, dblTight, dblDetune;
-
-    Knob harmLevel, glide, snap, humanize, sibGate;
-    std::vector<std::unique_ptr<VoiceStrip>> strips;
-    juce::Label midiInfo;
-
-    Knob smoothAmt, smoothFin, leveler, velvet;
-    SmoothDisplay smoothDisplay;
-    juce::Label smoothInfo;
-
-    Knob inGain, hpf, eqLow, eqMud, eqPres, eqAir, deEss;
-    Knob compThr, compRatio, compAtk, compRel, compGain;
-    Knob echoMix, echoFb; Choice echoDiv; Toggle echoPP;
-    Knob revMix, revSize, revDamp, revPre, revWidth;
-    Knob output, mix; Toggle limiter;
-
-    std::array<std::unique_ptr<Module>, NumModules> modules;
-    std::array<const char*, NumModules> powerIds {};
-
-    int knownLayoutSerial = -1;
-    juce::String savedLayout;        // last layout written to the default file
-    int layoutDirtyTicks = -1;
-    int footerTick = 1000;  // first timer tick fills the footer
+    juce::Array<juce::File> userPresets;
+    Updater::State lastUpdateState = Updater::State::Idle;
     juce::String footerText;
+    int footerTick = 0, layoutDirtyTicks = 0;
+    juce::String savedLayout;
+    int knownLayoutSerial = 0;
 };
 
-} // namespace kvui
+} // namespace kui
 
-class KoraVoxEditor : public juce::AudioProcessorEditor {
+class KossamEditor : public juce::AudioProcessorEditor {
 public:
-    explicit KoraVoxEditor(KoraVoxProcessor&);
-    ~KoraVoxEditor() override;
+    explicit KossamEditor(KossamProcessor& p);
+    ~KossamEditor() override;
     void resized() override;
-    void paint(juce::Graphics& g) override { g.fillAll(kvui::colours::bg); }
-    kvui::Content& getContent() { return content; }
+    kui::Content& getContent() { return content; }
     float getScale() const { return scale; }
 private:
     void applyScale(float s);
-    kvui::LookAndFeel lnf;
-    kvui::Content content;
+    kossam::ui::LookAndFeel lnf;
+    kui::Content content;
     float scale = 1.0f;
     bool adjusting = false;
+    juce::TooltipWindow tooltips { this, 600 };
 };
