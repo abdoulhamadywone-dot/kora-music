@@ -258,18 +258,18 @@ int main() {
         check(! on(proc, ids::gateOn) || d.report.ambienceFound,
               "the instrumental heard through the headphones does not switch on the removal of sounds");
 
-        // the two modes: Mixage holds the audio back 1.2 s (recognition ahead), Direct is for recording
-        const int latMix = proc.getLatencySamples();
+        // the two modes: Direct (default, low latency), Anticipation holds the audio back 1.2 s
+        const int latDirect = proc.getLatencySamples();
         if (auto* mode = proc.apvts.getParameter(ids::lookMode)) {
-            mode->setValueNotifyingHost(1.0f);
-            pump(300);
-            const int latDirect = proc.getLatencySamples();
-            std::printf("  latency: Mixage %.3f s, Direct %.1f ms\n", latMix / sr, 1000.0 * latDirect / sr);
-            check(latMix >= (int) (1.2 * sr) && latMix < (int) (1.4 * sr), "Mixage: 1.2 s look-ahead reported as latency");
-            check(latDirect > 0 && latDirect < (int) (0.05 * sr), "Direct: latency under 50 ms");
             mode->setValueNotifyingHost(0.0f);
             pump(300);
-            check(proc.getLatencySamples() == latMix, "back to Mixage");
+            const int latMix = proc.getLatencySamples();
+            std::printf("  latency: Direct %.1f ms, Anticipation %.3f s\n", 1000.0 * latDirect / sr, latMix / sr);
+            check(latDirect > 0 && latDirect < (int) (0.05 * sr), "Direct (default): latency under 50 ms");
+            check(latMix >= (int) (1.2 * sr) && latMix < (int) (1.4 * sr), "Anticipation: 1.2 s look-ahead reported as latency");
+            mode->setValueNotifyingHost(1.0f);
+            pump(300);
+            check(proc.getLatencySamples() == latDirect, "back to Direct");
         }
         proc.getStateInformation(savedState);
         window.setVisible(false);

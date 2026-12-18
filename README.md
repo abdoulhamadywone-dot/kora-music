@@ -45,9 +45,10 @@ son est aussi fort que la voix ; décoché = gardé.
   exactement le même résultat qu'en lecture.
 - **La voix est protégée** : un instant où le réseau entend de la parole ou du chant n'est jamais traité comme un
   bruit, et un son reconnu ne fait baisser que ce qui dépasse le niveau de la voix proche.
-- **Mixage** (par défaut) : le plugin regarde 1,2 s en avance, ce qui permet d'enlever le chien ou le klaxon dès sa
-  première seconde. Cubase compense cette latence tout seul. **Direct** (pour enregistrer en s'écoutant) : environ
-  40 ms de latence ; les sons sont alors listés mais enlevés seulement par les autres traitements.
+- **Direct, sans retard** (par défaut depuis la 1.2) : environ 40 ms de latence, la lecture et la pause répondent
+  tout de suite dans Cubase. Les sons autour sont listés et les silences nettoyés. **Anticipation 1,2 s** : le
+  plugin regarde 1,2 s en avance, ce qui permet d'enlever aussi le chien ou le klaxon dès sa première seconde (Cubase
+  compense ce délai, mais la lecture démarre plus lentement) ; à garder pour l'export final.
 - Les sons cochés et la liste des sons entendus sont enregistrés avec le projet.
 
 ## Pas d'artefacts, pas de lourdeur
@@ -57,7 +58,10 @@ son est aussi fort que la voix ; décoché = gardé.
   bruits enregistrés), chiens, klaxons, coups et poules sont baissés de 24 dB, sans qu'aucun instant de la voix ne
   perde plus de 0,05 dB.
 - Bouton **Écouter ce qui est enlevé** : on n'y entend que le bruit, jamais la voix.
-- **Léger** : tout activé, reconnaissance comprise, environ 6 % d'un cœur de processeur.
+- **La voix n'est pas étouffée** : pendant le chant, les réductions ne vont qu'en partie (le bruit est caché par la
+  voix) ; entre les phrases, elles agissent pleinement.
+- **Léger** : en mode Direct, la reconnaissance écoute toutes les 0,48 s (4 fois moins de calcul) ; tout activé,
+  environ 4 % d'un cœur de processeur (contre 8 % en mode Anticipation).
 - Aucun clic : chaque traitement s'active et se désactive en fondu.
 - Tests automatiques ([tests/DenoiseTest.cpp](tests/DenoiseTest.cpp)) : réduction de chaque type de bruit, voix
   intacte, absence de fausse détection, reconnaissance des sons, latence, CPU, NaN. Le plugin est chargé comme dans

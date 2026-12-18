@@ -21,7 +21,7 @@ AppId={{C881ED89-3B54-4301-82EC-1B8E441B8A78}
 AppName=Diagnostic Musique Denoise
 AppVersion={#AppVersion}
 AppVerName=Diagnostic Musique Denoise {#AppVersion}
-AppPublisher=KoraVox Audio
+AppPublisher=Diagnostic Music (Khus)
 DefaultDirName={autopf}\KoraVox\Diagnostic Musique Denoise
 DefaultGroupName=Diagnostic Musique Denoise
 DisableProgramGroupPage=yes
@@ -38,6 +38,13 @@ WizardStyle=modern
 CloseApplications=yes
 CloseApplicationsFilter=*.exe,*.dll,*.vst3
 RestartApplications=no
+; installer visuals: the icon of the downloaded Setup file, and the pictures of the installation wizard
+SetupIconFile=..\..\assets\installer\denoise.ico
+UninstallDisplayIcon={app}\denoise.ico
+WizardImageFile=..\..\assets\installer\wizard_164.bmp,..\..\assets\installer\wizard_205.bmp,..\..\assets\installer\wizard_246.bmp,..\..\assets\installer\wizard_287.bmp,..\..\assets\installer\wizard_328.bmp,..\..\assets\installer\wizard_410.bmp
+WizardSmallImageFile=..\..\assets\installer\small_55.bmp,..\..\assets\installer\small_64.bmp,..\..\assets\installer\small_69.bmp,..\..\assets\installer\small_83.bmp,..\..\assets\installer\small_92.bmp,..\..\assets\installer\small_110.bmp,..\..\assets\installer\small_119.bmp,..\..\assets\installer\small_138.bmp
+WizardImageStretch=no
+DisableWelcomePage=no
 LicenseFile=..\..\LICENSE
 InfoBeforeFile=..\..\installer\windows\readme-install.txt
 UninstallDisplayName=Diagnostic Musique Denoise (VST3)
@@ -64,6 +71,7 @@ Source: "{#PluginsDir}\x86\{#PluginFile}"; DestDir: "{commoncf32}\VST3"; Compone
 Source: "{#StandaloneDir}\{#AppExe}"; DestDir: "{app}"; Components: standalone; Check: Is64BitInstallMode; Flags: ignoreversion
 Source: "..\..\docs\GUIDE.md"; DestDir: "{app}"; DestName: "Guide Diagnostic Musique Denoise.txt"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "Licence.txt"; Flags: ignoreversion
+Source: "..\..\assets\installer\denoise.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\resources\YAMNET-LICENSE"; DestDir: "{app}"; DestName: "Licence YAMNet (reconnaissance des sons).txt"; Flags: ignoreversion
 
 [Icons]

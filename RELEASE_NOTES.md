@@ -1,6 +1,24 @@
-# Diagnostic Musique Denoise 1.1.0
+# Diagnostic Musique Denoise 1.2.0
 
 *Made By Diagnostic Music (Khus)*
+
+- **Plus de retard à la lecture et à la pause** : le mode par défaut est maintenant **Direct, sans retard**
+  (environ 40 ms de latence). Avec l'ancien mode par défaut, Cubase attendait 1,2 s à chaque lecture et à chaque
+  pause. Le mode **Anticipation 1,2 s** reste disponible : il enlève aussi les sons reconnus (chien, klaxon…) dès
+  leur premier instant, utile pour l'export final.
+- **Plus léger** : en mode Direct, la reconnaissance des sons écoute toutes les 0,48 s au lieu de 0,12 s. Elle sert
+  alors seulement à lister les sons entendus, et demande quatre fois moins de calcul.
+- **La voix n'est plus étouffée** : pendant le chant, le bruit est caché par la voix, donc les réductions (souffle,
+  ambiance sous la voix, écho de la pièce) ne vont plus qu'en partie : la voix garde sa présence et son air. Entre
+  les phrases, elles agissent pleinement.
+- **Nouvelle façade** de la même famille que MBAAWKA : aluminium brossé lavande, vis, motif sahélien, boutons 3D
+  usinés en relief, anneaux et interrupteurs violets. Chaque plugin Diagnostic Music a sa couleur.
+- **Installeur avec ses visuels** : icône Denoise sur le fichier téléchargé et images pendant l'installation.
+- **Plus solide** : correction d'un plantage possible de JUCE 8.0.4 avec les textes en arabe mêlés de chiffres.
+- Les projets enregistrés avec la 1.1 gardent leur mode (Anticipation) : choisissez **Direct, sans retard** en haut
+  à droite pour ne plus avoir de retard.
+
+## Version 1.1.0
 
 Le plugin **reconnaît maintenant les sons autour de la voix** et vous laisse cocher ceux à enlever, avec une nouvelle
 fenêtre au style KoraVox en gris anthracite.

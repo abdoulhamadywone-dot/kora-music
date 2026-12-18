@@ -90,9 +90,9 @@ int main(int argc, char** argv) {
     plugin->setRateAndBufferSizeDetails(sr, block);
     plugin->prepareToPlay(sr, block);
     std::printf("  latency: %d samples\n", plugin->getLatencySamples());
-    // "Mixage" (default) holds the audio back 1.2 s so the recogniser hears each sound before it plays
-    check(plugin->getLatencySamples() >= (int) (1.2 * sr) && plugin->getLatencySamples() < (int) (1.4 * sr),
-          "Mixage mode: latency 1.2-1.4 s, reported to the host");
+    // "Direct" (default since 1.2): low latency, playback starts and stops at once in the host
+    check(plugin->getLatencySamples() > 0 && plugin->getLatencySamples() < (int) (0.05 * sr),
+          "Direct mode (default): latency under 50 ms, reported to the host");
 
     const int numIn = plugin->getTotalNumInputChannels(), numOut = plugin->getTotalNumOutputChannels();
     check(numIn == 4 && numOut == 2, "4 inputs (voice + side-chain) and 2 outputs (got " + juce::String(numIn) + " / " + juce::String(numOut) + ")");
@@ -175,21 +175,21 @@ int main(int argc, char** argv) {
         }
     }
 
-    // "Direct" mode: low latency for recording; the host is told
+    // "Anticipation" mode: 1.2 s look-ahead; the host is told, and back
     {
         juce::AudioProcessorParameter* mode = nullptr;
         for (auto* prm : plugin->getParameters())
             if (prm->getName(64) == "Mode") mode = prm;
         check(mode != nullptr, "has the Mode parameter");
         if (mode != nullptr) {
-            mode->setValueNotifyingHost(1.0f);
-            juce::MessageManager::getInstance()->runDispatchLoopUntil(400);
-            std::printf("  latency in Direct mode: %d samples\n", plugin->getLatencySamples());
-            check(plugin->getLatencySamples() > 0 && plugin->getLatencySamples() < (int) (0.1 * sr),
-                  "Direct mode: latency under 100 ms, reported to the host");
             mode->setValueNotifyingHost(0.0f);
             juce::MessageManager::getInstance()->runDispatchLoopUntil(400);
-            check(plugin->getLatencySamples() >= (int) (1.2 * sr), "back to Mixage: latency 1.2 s again");
+            std::printf("  latency in Anticipation mode: %d samples\n", plugin->getLatencySamples());
+            check(plugin->getLatencySamples() >= (int) (1.2 * sr) && plugin->getLatencySamples() < (int) (1.4 * sr),
+                  "Anticipation mode: latency 1.2-1.4 s, reported to the host");
+            mode->setValueNotifyingHost(1.0f);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(400);
+            check(plugin->getLatencySamples() > 0 && plugin->getLatencySamples() < (int) (0.05 * sr), "back to Direct: low latency again");
         }
     }
 

@@ -136,6 +136,7 @@ void Engine::reset() {
     std::fill(revStore.begin(), revStore.end(), 0.0f);
     std::fill(revRing.begin(), revRing.end(), 0.0f);
     revPos = 0;
+    voicePres = 0.0f;
     decayPos = -1;
     prevLead = false;
 }
@@ -476,7 +477,11 @@ void Engine::process(float* const* io, int numCh, const float* const* side, int 
                 analyzer.raw(rawMono.data(), todo);
             }
         }
-        // the recogniser hears the input before the look-ahead delay
+        // the recogniser hears the input before the look-ahead delay. In Direct mode it only lists
+        // the sounds (no decision waits for it): one patch every 0.48 s instead of 0.12 s, a quarter
+        // of the work.
+        sceneStride = lookMode == 0 ? 1 : 4;
+        scene.setHopFrames(kPatchHop * sceneStride);
         scene.push(rawMono.data(), todo, sceneT, params.offline);
         inCount += todo;
         sceneSamples += todo;
@@ -494,7 +499,7 @@ void Engine::process(float* const* io, int numCh, const float* const* side, int 
                     const bool on = eligible && r.category[c] >= kCategories[c].threshold;
                     sceneRun[c] = ((sceneRun[c] << 1) | (on ? 1 : 0)) & 7;
                     if (! on || (sceneRun[c] == 1 || sceneRun[c] == 4 || sceneRun[c] == 0)) continue;
-                    ++sceneAcc.count[c];
+                    sceneAcc.count[c] += sceneStride;
                     sceneAcc.best[c] = std::max(sceneAcc.best[c], r.category[c]);
                     sceneAcc.lastSeconds[c] = (float) ((double) sceneSamples / sr);
                 }
@@ -783,10 +788,18 @@ void Engine::processHop() {
     wAmb = toward(wAmb, (params.ambOn && ambLearnt) ? 1.0f : 0.0f, step);
     wRev = toward(wRev, params.reverbOn ? 1.0f : 0.0f, step);
     float* G = gains[slot].data();
-    const float gN = std::pow(10.0f, -params.noiseDb / 20.0f);
+    // 1.2: while the singer sings, the noise is masked by the voice: the reductions go only part of
+    // the way (the voice keeps its presence and air, nothing sounds muffled); between the phrases
+    // they go the whole way. Fast to protect the start of a phrase, slow to let go after it.
+    {
+        const float target = leadActive ? smoothstep01((L - T) / 6.0f) : 0.0f;
+        voicePres = target > voicePres ? target : voicePres + (target - voicePres) * (float) (1.0 / (0.2 * fps));
+    }
+    const float keepN = 1.0f - kVoiceKeepNoise * voicePres, keepR = 1.0f - kVoiceKeepEcho * voicePres;
+    const float gN = std::pow(10.0f, -params.noiseDb * keepN / 20.0f);
     const float gB = std::pow(10.0f, -params.bleedDb / 20.0f);
-    const float gA = std::pow(10.0f, -params.ambDb / 20.0f);
-    const float gR = std::pow(10.0f, -params.reverbDb / 20.0f);
+    const float gA = std::pow(10.0f, -params.ambDb * keepN / 20.0f);
+    const float gR = std::pow(10.0f, -params.reverbDb * keepR / 20.0f);
     // what the canceller leaves of the bleed, per bin: learnt in the silences, as a share of
     // the bleed it estimates
     bool learnt = false;

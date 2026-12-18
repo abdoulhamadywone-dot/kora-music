@@ -58,7 +58,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout DenoiseProcessor::createLayo
     boolean(ids::reverbOn, U("Écho de la pièce : actif"));
     reduction(ids::reverbAmt, U("Écho de la pièce : réduction"), 12.0f, 6.0f);
     l.add(std::make_unique<APC>(juce::ParameterID { ids::lookMode, 1 }, U("Mode"),
-                                juce::StringArray { U("Mixage (anticipation 1,2 s)"), U("Direct (faible latence)") }, 0));
+                                juce::StringArray { U("Anticipation 1,2 s"), U("Direct, sans retard") }, 1));
     boolean(ids::listen, U("Écouter ce qui est enlevé"));
     l.add(std::make_unique<APF>(juce::ParameterID { ids::output, 1 }, U("Sortie"), NR(-12.0f, 12.0f, 0.1f), 0.0f,
                                 juce::AudioParameterFloatAttributes().withLabel("dB").withStringFromValueFunction(dbSigned)));
@@ -109,8 +109,9 @@ void DenoiseProcessor::prepareToPlay(double sampleRate, int) {
     updateLatency();
 }
 
-// The latency follows the mode (Mixage holds the audio back 1.2 s to recognise the sounds before
-// they play; Direct is for recording). The host compensates it: the vocal stays in time.
+// The latency follows the mode. Direct (default since 1.2): about 40 ms, play and stop answer at
+// once in the host. Anticipation holds the audio back 1.2 s to recognise the sounds before they
+// play (the host compensates it, but starting and stopping the playback feels slow).
 void DenoiseProcessor::updateLatency() {
     if (! prepared) return;
     const int lat = engine.latencyFor((int) std::lround(P(ids::lookMode)->load()));

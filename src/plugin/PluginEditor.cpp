@@ -19,66 +19,17 @@ static juce::String duration(float s) {
 }
 
 // ============================================================================ drawing helpers
-// fine brushed-metal grain, tiled over every plate
-static const juce::Image& brushedTexture() {
-    static const juce::Image img = [] {
-        juce::Image im(juce::Image::ARGB, 96, 12, true);
-        juce::Random rnd(1234);
-        for (int y = 0; y < im.getHeight(); ++y)
-            for (int x = 0; x < im.getWidth(); ++x) {
-                const bool lightRow = (y % 3) == 0;
-                const float n = rnd.nextFloat();
-                const juce::uint8 a = (juce::uint8) ((lightRow ? 5 : 3) + (int) (n * 5.0f));
-                im.setPixelAt(x, y, lightRow ? juce::Colour::fromRGBA(255, 255, 255, a) : juce::Colour::fromRGBA(0, 0, 0, a));
-            }
-        return im;
-    }();
-    return img;
-}
-
-// a small slotted screw, like on a rack panel
-static void drawScrew(juce::Graphics& g, juce::Point<float> c, float r, float angle) {
-    g.setColour(juce::Colours::black.withAlpha(0.55f));
-    g.fillEllipse(c.x - r - 0.5f, c.y - r + 0.8f, 2 * r + 1, 2 * r + 1);
-    juce::ColourGradient grad(juce::Colour(0xffa3a6ab), c.x - r * 0.5f, c.y - r * 0.6f, juce::Colour(0xff36383b), c.x + r, c.y + r, true);
-    g.setGradientFill(grad);
-    g.fillEllipse(c.x - r, c.y - r, 2 * r, 2 * r);
-    g.setColour(juce::Colour(0xff1a1b1c));
-    g.drawEllipse(c.x - r, c.y - r, 2 * r, 2 * r, 0.6f);
-    const juce::Point<float> d(std::cos(angle) * r * 0.72f, std::sin(angle) * r * 0.72f);
-    g.setColour(juce::Colour(0xff1e1f21));
-    g.drawLine({ c - d, c + d }, 1.1f);
-    g.setColour(juce::Colours::white.withAlpha(0.18f));
-    g.drawLine({ c - d + juce::Point<float>(0.4f, 0.6f), c + d + juce::Point<float>(0.4f, 0.6f) }, 0.5f);
-}
-
-// the Sahel geometric band of KoraVox (lozenges, chevrons and dots), here in silver
-static void drawMotifBand(juce::Graphics& g, juce::Rectangle<float> r, float alpha) {
-    const float h = r.getHeight(), cy = r.getCentreY();
-    const float step = h * 1.25f;
-    juce::Path lozenges, chevrons;
-    for (float x = r.getX() - step; x < r.getRight() + step; x += step) {
-        const float cx = x + step * 0.5f, dh = h * 0.30f, dw = step * 0.36f;
-        lozenges.startNewSubPath(cx - dw, cy); lozenges.lineTo(cx, cy - dh); lozenges.lineTo(cx + dw, cy); lozenges.lineTo(cx, cy + dh); lozenges.closeSubPath();
-        chevrons.startNewSubPath(cx - dw * 0.7f, r.getY() + h * 0.14f); chevrons.lineTo(cx, r.getY() + h * 0.02f); chevrons.lineTo(cx + dw * 0.7f, r.getY() + h * 0.14f);
-        chevrons.startNewSubPath(cx - dw * 0.7f, r.getBottom() - h * 0.14f); chevrons.lineTo(cx, r.getBottom() - h * 0.02f); chevrons.lineTo(cx + dw * 0.7f, r.getBottom() - h * 0.14f);
-    }
-    g.setColour(colours::accent.withAlpha(alpha));
-    g.strokePath(lozenges, juce::PathStrokeType(1.0f));
-    g.setColour(colours::accent2.withAlpha(alpha * 0.9f));
-    g.strokePath(chevrons, juce::PathStrokeType(0.9f));
-    g.setColour(colours::accent.withAlpha(alpha * 1.3f));
-    for (float x = r.getX() - step; x < r.getRight() + step; x += step) {
-        g.fillEllipse(x + step * 0.5f - 1.2f, cy - 1.2f, 2.4f, 2.4f);
-        g.fillEllipse(x - 0.9f, cy - 0.9f, 1.8f, 1.8f);
-    }
-}
-
-// engraved horizontal rule with a small lozenge in the middle
+// the MBAAWKA family look (src/ui/Style.cpp), in the Denoise colours
+using style::drawScrew;
+using style::drawSwitch;
+using style::drawLed;
+using style::drawMotifBand;
+using style::drawScreen;
+using style::brushedLightTexture;
 static void drawRule(juce::Graphics& g, float x0, float x1, float y) {
-    g.setColour(juce::Colours::black.withAlpha(0.45f));
+    g.setColour(juce::Colours::black.withAlpha(0.22f));
     g.drawLine(x0, y, x1, y, 1.0f);
-    g.setColour(juce::Colours::white.withAlpha(0.07f));
+    g.setColour(juce::Colours::white.withAlpha(0.7f));
     g.drawLine(x0, y + 1, x1, y + 1, 1.0f);
     const float cx = (x0 + x1) * 0.5f;
     juce::Path d;
@@ -88,141 +39,18 @@ static void drawRule(juce::Graphics& g, float x0, float x1, float y) {
     g.fillPath(d);
 }
 
-// the metal switch (track + ball)
-static void drawSwitch(juce::Graphics& g, juce::Rectangle<float> t, bool on, bool hi) {
-    const float rr = t.getHeight() * 0.5f;
-    juce::ColourGradient track(on ? juce::Colour(0xff283433) : juce::Colour(0xff232425), t.getX(), t.getY(),
-                               on ? juce::Colour(0xff4b6662) : juce::Colour(0xff4a4b4e), t.getX(), t.getBottom(), false);
-    g.setGradientFill(track);
-    g.fillRoundedRectangle(t, rr);
-    g.setColour(juce::Colours::black.withAlpha(0.45f));
-    g.drawRoundedRectangle(t.reduced(1.0f).translated(0, 0.5f), rr - 1, 1.0f);
-    g.setColour(on ? juce::Colour(0xff86b9b1) : (hi ? juce::Colour(0xff9ea3aa) : juce::Colour(0xff6f7176)));
-    g.drawRoundedRectangle(t, rr, 1.0f);
-    const float br = t.getHeight() * 0.62f;
-    const float bx = on ? t.getRight() - br - (t.getHeight() - br) * 0.5f : t.getX() + (t.getHeight() - br) * 0.5f;
-    const juce::Rectangle<float> ball(bx, t.getCentreY() - br * 0.5f, br, br);
-    g.setColour(juce::Colours::black.withAlpha(0.6f));
-    g.fillEllipse(ball.translated(0, 1.0f));
-    juce::ColourGradient bg(on ? juce::Colour(0xffffffff) : juce::Colour(0xffe4e6e9), ball.getX() + br * 0.35f, ball.getY() + br * 0.25f,
-                            on ? juce::Colour(0xff5c6166) : juce::Colour(0xff55585c), ball.getRight(), ball.getBottom(), true);
-    bg.addColour(0.65, on ? juce::Colour(0xffb9bfc6) : juce::Colour(0xff94979c));
-    g.setGradientFill(bg);
-    g.fillEllipse(ball);
-    if (on) {
-        g.setColour(colours::teal.withAlpha(0.2f));
-        g.fillEllipse(ball.expanded(2.5f));
-    }
-}
-
-static void drawLed(juce::Graphics& g, juce::Point<float> c, float r, juce::Colour col, bool lit) {
-    if (lit) {
-        g.setColour(col.withAlpha(0.22f));
-        g.fillEllipse(c.x - r * 2.2f, c.y - r * 2.2f, r * 4.4f, r * 4.4f);
-        g.setColour(col);
-    } else {
-        g.setColour(juce::Colour(0xff55575b));
-    }
-    g.fillEllipse(c.x - r, c.y - r, 2 * r, 2 * r);
-    g.setColour(juce::Colours::white.withAlpha(lit ? 0.5f : 0.12f));
-    g.fillEllipse(c.x - r * 0.45f, c.y - r * 0.6f, r * 0.7f, r * 0.55f);
-}
-
 // ============================================================================ LookAndFeel
 LookAndFeel::LookAndFeel() {
 #if JUCE_WINDOWS
     setDefaultSansSerifTypefaceName("Segoe UI");
 #endif
-    setColour(juce::Slider::textBoxTextColourId, juce::Colour(0xffbfc3c9));
-    setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     setColour(juce::Slider::rotarySliderFillColourId, colours::accent);
     setColour(juce::Label::textColourId, colours::text);
-    setColour(juce::ComboBox::backgroundColourId, colours::panel);
-    setColour(juce::ComboBox::outlineColourId, colours::border);
-    setColour(juce::ComboBox::textColourId, colours::text);
-    setColour(juce::ComboBox::arrowColourId, colours::accent);
-    setColour(juce::PopupMenu::backgroundColourId, juce::Colour(0xff222325));
-    setColour(juce::PopupMenu::textColourId, colours::text);
-    setColour(juce::PopupMenu::highlightedBackgroundColourId, colours::accent.withAlpha(0.85f));
-    setColour(juce::PopupMenu::highlightedTextColourId, colours::bg);
-    setColour(juce::PopupMenu::headerTextColourId, colours::accent);
-    setColour(juce::TextButton::buttonColourId, colours::panelHi);
-    setColour(juce::TextButton::textColourOffId, juce::Colour(0xffe3e5e8));
-    setColour(juce::TextButton::textColourOnId, colours::bg);
     setColour(juce::ToggleButton::textColourId, colours::muted);
-    setColour(juce::TextEditor::backgroundColourId, colours::panel);
-    setColour(juce::TextEditor::textColourId, colours::text);
-    setColour(juce::TextEditor::highlightColourId, colours::accent.withAlpha(0.4f));
-    setColour(juce::CaretComponent::caretColourId, colours::accent);
-    setColour(juce::AlertWindow::backgroundColourId, juce::Colour(0xff222325));
-    setColour(juce::AlertWindow::textColourId, colours::text);
-    setColour(juce::AlertWindow::outlineColourId, colours::border);
-    setColour(juce::TooltipWindow::textColourId, colours::text);
+    setColour(juce::AlertWindow::backgroundColourId, juce::Colour(0xff222426));
+    setColour(juce::AlertWindow::textColourId, style::colours::text);
+    setColour(juce::AlertWindow::outlineColourId, style::colours::border);
     setColour(juce::ScrollBar::thumbColourId, colours::accent2);
-}
-
-void LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int w, int h, float pos, float start, float end,
-                                   juce::Slider& s) {
-    const auto bounds = juce::Rectangle<float>((float) x, (float) y, (float) w, (float) h);
-    const float r = std::min(bounds.getWidth(), bounds.getHeight()) * 0.5f - 1.5f;
-    if (r < 6) return;
-    const auto c = bounds.getCentre();
-    const bool enabled = s.isEnabled();
-    const juce::Colour acc = s.findColour(juce::Slider::rotarySliderFillColourId);
-
-    // soft shadow under the knob
-    g.setColour(juce::Colours::black.withAlpha(0.32f));
-    g.fillEllipse(c.x - r * 0.86f, c.y - r * 0.80f + r * 0.14f, r * 1.72f, r * 1.72f);
-
-    // value ring: dark track over the whole travel, lit up to the value (from the centre if bipolar)
-    const float ringR = r * 0.89f, ringW = r * 0.20f;
-    juce::Path track;
-    track.addCentredArc(c.x, c.y, ringR, ringR, 0.0f, start, end, true);
-    g.setColour(juce::Colour(0xff444548));
-    g.strokePath(track, juce::PathStrokeType(ringW, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
-    const auto range = s.getRange();
-    const bool bipolar = range.getStart() < 0 && range.getEnd() > 0;
-    const float from = bipolar ? start + (end - start) * (float) s.valueToProportionOfLength(0.0) : start;
-    const float to = start + pos * (end - start);
-    if (std::abs(to - from) > 0.001f) {
-        juce::Path val;
-        val.addCentredArc(c.x, c.y, ringR, ringR, 0.0f, std::min(from, to), std::max(from, to), true);
-        g.setColour(enabled ? acc : acc.withSaturation(0.1f).withAlpha(0.45f));
-        g.strokePath(val, juce::PathStrokeType(ringW, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
-    }
-    // engraved scale ticks over the ring
-    const int ticks = r > 22 ? 38 : 26;
-    g.setColour(juce::Colour(0xffaab0b8).withAlpha(enabled ? 0.40f : 0.22f));
-    for (int i = 0; i <= ticks; ++i) {
-        const float a = start + (end - start) * (float) i / (float) ticks;
-        g.drawLine(juce::Line<float>(c.getPointOnCircumference(r * 0.80f, a), c.getPointOnCircumference(r, a)), r > 22 ? 1.0f : 0.8f);
-    }
-
-    // metal cap: dark ring, light rim, domed body
-    const float rc = r * 0.70f;
-    g.setColour(juce::Colour(0xff6d7075));
-    g.fillEllipse(c.x - rc - 3, c.y - rc - 3, (rc + 3) * 2, (rc + 3) * 2);
-    g.setColour(juce::Colour(0xff262729));
-    g.fillEllipse(c.x - rc - 2, c.y - rc - 2, (rc + 2) * 2, (rc + 2) * 2);
-    juce::ColourGradient cap(juce::Colour(0xff75787d), c.x - rc * 0.28f, c.y - rc * 0.54f,
-                             juce::Colour(0xff161718), c.x + rc * 0.9f, c.y + rc * 1.1f, true);
-    cap.addColour(0.24, juce::Colour(0xff434548));
-    cap.addColour(0.62, juce::Colour(0xff27292b));
-    g.setGradientFill(cap);
-    g.fillEllipse(c.x - rc, c.y - rc, rc * 2, rc * 2);
-    g.setColour(juce::Colour(0xff878b91));
-    g.drawEllipse(c.x - rc, c.y - rc, rc * 2, rc * 2, 1.0f);
-    g.setColour(juce::Colours::white.withAlpha(0.06f));
-    g.fillEllipse(c.x - rc * 0.62f, c.y - rc * 0.82f, rc * 1.1f, rc * 0.7f);
-
-    // pointer
-    const float ang = start + pos * (end - start);
-    const auto p1 = c.getPointOnCircumference(rc * 0.20f, ang), p2 = c.getPointOnCircumference(rc * 0.92f, ang);
-    const float pw = std::max(2.0f, r * 0.105f);
-    g.setColour(juce::Colours::black.withAlpha(0.6f));
-    g.drawLine({ p1.translated(0.6f, 0.8f), p2.translated(0.6f, 0.8f) }, pw + 0.6f);
-    g.setColour(enabled ? juce::Colour(0xfff4f6f8) : juce::Colour(0xff95989d));
-    g.drawLine({ p1, p2 }, pw);
 }
 
 void LookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& b, bool hi, bool) {
@@ -234,20 +62,21 @@ void LookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& b, boo
         const bool heard = b.getProperties()["heard"];
         const juce::Rectangle<float> box(6.0f, r.getCentreY() - 7.5f, 15.0f, 15.0f);
         if (on) {
-            juce::ColourGradient gr(juce::Colour(0xffeef0f3), box.getX(), box.getY(), juce::Colour(0xff98a0aa), box.getX(), box.getBottom(), false);
+            juce::ColourGradient gr(juce::Colour(0xffb391ff), box.getX(), box.getY(), juce::Colour(0xff6339c4), box.getX(), box.getBottom(), false);
             g.setGradientFill(gr);
             g.fillRoundedRectangle(box, 3.0f);
             juce::Path tick;
             tick.startNewSubPath(box.getX() + 3.5f, box.getCentreY() + 0.2f);
             tick.lineTo(box.getX() + 6.3f, box.getBottom() - 3.8f);
             tick.lineTo(box.getRight() - 3.2f, box.getY() + 3.6f);
-            g.setColour(juce::Colour(0xff15171a));
+            g.setColour(juce::Colours::white);
             g.strokePath(tick, juce::PathStrokeType(2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         } else {
-            g.setColour(juce::Colour(0xff17181a));
+            juce::ColourGradient gr(juce::Colour(0xffcfc8dc), box.getX(), box.getY(), juce::Colour(0xfff3f0f8), box.getX(), box.getBottom(), false);
+            g.setGradientFill(gr);
             g.fillRoundedRectangle(box, 3.0f);
         }
-        g.setColour(hi ? juce::Colour(0xffc7ccd3) : (on ? juce::Colour(0xffdfe3e8) : juce::Colour(0xff5d6064)));
+        g.setColour(hi ? colours::accent2 : (on ? juce::Colour(0xff4b2d99) : juce::Colour(0xff8f88a2)));
         g.drawRoundedRectangle(box, 3.0f, 1.0f);
         const float nameW = (float) (double) b.getProperties().getWithDefault("nameW", (double) r.getWidth());
         g.setFont(font(12.5f, heard));
@@ -266,106 +95,10 @@ void LookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& b, boo
     }
 }
 
-void LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& b, const juce::Colour&, bool hi, bool down) {
-    auto r = b.getLocalBounds().toFloat().reduced(0.5f);
-    const bool primary = b.getProperties()["primary"];
-    const float rad = 5.0f;
-    g.setColour(juce::Colours::black.withAlpha(0.5f));
-    g.fillRoundedRectangle(r.translated(0, 1.5f), rad);
-    if (b.getToggleState()) { // engaged (analysing, listening, update available)
-        juce::ColourGradient gr(juce::Colour(hi ? 0xfffbfcfd : 0xffeceef1), r.getX(), r.getY(),
-                                juce::Colour(0xff8d949e), r.getX(), r.getBottom(), false);
-        g.setGradientFill(gr);
-        g.fillRoundedRectangle(r, rad);
-        g.setColour(juce::Colour(0xfff7f9fb));
-        g.drawRoundedRectangle(r, rad, 1.0f);
-        return;
-    }
-    juce::ColourGradient gr;
-    if (primary) {
-        gr = juce::ColourGradient(hi ? juce::Colour(0xff656b73) : juce::Colour(0xff555a61), r.getX(), r.getY(),
-                                  hi ? juce::Colour(0xff2f3236) : juce::Colour(0xff24272a), r.getX(), r.getBottom(), false);
-        gr.addColour(0.6, hi ? juce::Colour(0xff3d4146) : juce::Colour(0xff32353a));
-    } else {
-        gr = juce::ColourGradient(hi ? juce::Colour(0xff515357) : juce::Colour(0xff454649), r.getX(), r.getY(),
-                                  hi ? juce::Colour(0xff2b2c2e) : juce::Colour(0xff1f2021), r.getX(), r.getBottom(), false);
-        gr.addColour(0.54, hi ? juce::Colour(0xff36383a) : juce::Colour(0xff28292b));
-    }
-    if (down) gr.multiplyOpacity(0.8f);
-    g.setGradientFill(gr);
-    g.fillRoundedRectangle(r, rad);
-    g.setColour((primary ? juce::Colour(0xffb6bdc6) : juce::Colour(0xff76787d)).withAlpha(0.8f));
-    g.drawLine(r.getX() + rad, r.getY() + 1.0f, r.getRight() - rad, r.getY() + 1.0f, 1.0f);
-    g.setColour(primary ? juce::Colour(0xff9aa2ad) : (hi ? juce::Colour(0xff9ea3aa) : juce::Colour(0xff55575b)));
-    g.drawRoundedRectangle(r, rad, 1.0f);
-}
-
-void LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& b, bool, bool) {
-    const bool primary = b.getProperties()["primary"];
-    juce::Colour c = b.getToggleState() ? juce::Colour(0xff141517) : (primary ? juce::Colour(0xfff4f6f8) : juce::Colour(0xffe3e5e8));
-    if (! b.isEnabled()) c = c.withAlpha(0.4f);
-    const float size = b.getProperties().contains("fontSize") ? (float) b.getProperties()["fontSize"] : 12.5f;
-    g.setFont(font(size, primary || b.getToggleState()));
-    auto r = b.getLocalBounds();
-    if (! b.getToggleState()) {
-        g.setColour(juce::Colours::black.withAlpha(0.6f));
-        g.drawText(b.getButtonText(), r.translated(0, 1), juce::Justification::centred, true);
-    }
-    g.setColour(c);
-    g.drawText(b.getButtonText(), r, juce::Justification::centred, true);
-}
-
-void LookAndFeel::drawComboBox(juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box) {
-    auto r = juce::Rectangle<float>(0, 0, (float) w, (float) h).reduced(0.5f);
-    juce::ColourGradient gr(juce::Colour(0xff1e1f20), 0, 0, juce::Colour(0xff2e2f31), 0, (float) h, false);
-    g.setGradientFill(gr);
-    g.fillRoundedRectangle(r, 4.0f);
-    g.setColour(juce::Colours::black.withAlpha(0.5f));
-    g.drawLine(r.getX() + 4, r.getY() + 1.5f, r.getRight() - 4, r.getY() + 1.5f, 1.5f);
-    g.setColour(box.hasKeyboardFocus(true) || box.isPopupActive() ? juce::Colour(0xffaeb4bc) : juce::Colour(0xff535559));
-    g.drawRoundedRectangle(r, 4.0f, 1.0f);
-    g.setColour(juce::Colours::white.withAlpha(0.06f));
-    g.drawLine(r.getX() + 4, r.getBottom() + 0.5f, r.getRight() - 4, r.getBottom() + 0.5f, 1.0f);
-    juce::Path arrow;
-    const float ax = (float) w - 13.0f, ay = (float) h * 0.5f;
-    arrow.startNewSubPath(ax - 4, ay - 2); arrow.lineTo(ax, ay + 2); arrow.lineTo(ax + 4, ay - 2);
-    g.setColour(colours::muted);
-    g.strokePath(arrow, juce::PathStrokeType(1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-}
-
-void LookAndFeel::positionComboBoxText(juce::ComboBox& box, juce::Label& label) {
-    label.setBounds(4, 1, box.getWidth() - 26, box.getHeight() - 2);
-    label.setFont(getComboBoxFont(box));
-}
-
-juce::Label* LookAndFeel::createSliderTextBox(juce::Slider& s) {
-    auto* l = LookAndFeel_V4::createSliderTextBox(s);
-    l->setFont(font(11.0f));
-    l->setColour(juce::Label::textColourId, juce::Colour(0xffbfc3c9));
-    l->setColour(juce::Label::backgroundColourId, juce::Colours::transparentBlack);
-    l->setColour(juce::Label::outlineColourId, juce::Colours::transparentBlack);
-    l->setColour(juce::TextEditor::backgroundColourId, colours::panel);
-    return l;
-}
-
-void LookAndFeel::drawTooltip(juce::Graphics& g, const juce::String& text, int width, int height) {
-    auto r = juce::Rectangle<float>(0, 0, (float) width, (float) height);
-    g.setColour(juce::Colour(0xff28292b));
-    g.fillRoundedRectangle(r, 5.0f);
-    g.setColour(juce::Colour(0xff6f757d));
-    g.drawRoundedRectangle(r.reduced(0.5f), 5.0f, 1.0f);
-    juce::AttributedString s;
-    s.setJustification(juce::Justification::centredLeft);
-    s.append(text, font(13.0f), colours::text);
-    juce::TextLayout tl;
-    tl.createLayoutWithBalancedLineLengths(s, (float) width - 16.0f);
-    tl.draw(g, r.reduced(8, 4));
-}
-
 void LookAndFeel::drawScrollbar(juce::Graphics& g, juce::ScrollBar&, int x, int y, int w, int h, bool vertical,
                                 int thumbStart, int thumbSize, bool over, bool down) {
     auto track = juce::Rectangle<float>((float) x, (float) y, (float) w, (float) h).reduced(2.0f);
-    g.setColour(juce::Colours::black.withAlpha(0.35f));
+    g.setColour(juce::Colours::black.withAlpha(0.10f));
     g.fillRoundedRectangle(track, 3.0f);
     if (thumbSize <= 0) return;
     auto thumb = vertical ? juce::Rectangle<float>(track.getX(), (float) thumbStart + 2.0f, track.getWidth(), (float) thumbSize - 4.0f)
@@ -385,8 +118,8 @@ Knob::Knob(juce::AudioProcessorValueTreeState& s, const juce::String& id, const 
     addAndMakeVisible(slider);
     label.setText(text, juce::dontSendNotification);
     label.setJustificationType(juce::Justification::centred);
-    label.setFont(font(11.0f));
-    label.setColour(juce::Label::textColourId, juce::Colour(0xffc9ccd1));
+    label.setFont(font(11.5f));
+    label.setColour(juce::Label::textColourId, colours::muted);
     label.setInterceptsMouseClicks(false, false);
     label.setMinimumHorizontalScale(0.7f);
     addAndMakeVisible(label);
@@ -437,7 +170,7 @@ void StatusChip::paint(juce::Graphics& g) {
         case Kind::Suspected: c = colours::amber.withAlpha(0.8f); break;
         case Kind::Clean:     c = colours::teal; break;
         case Kind::Busy:      c = colours::muted; break;
-        case Kind::None:      c = colours::border.brighter(0.3f); break;
+        case Kind::None:      c = colours::border; break;
     }
     if (filled) {
         g.setColour(c.withAlpha(0.16f));
@@ -515,27 +248,27 @@ void Spectrum::paint(juce::Graphics& g) {
     g.setFont(font(10.0f));
     for (double f : { 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0 }) {
         const float x = xFor(f);
-        g.setColour(colours::line.withAlpha(0.6f));
+        g.setColour(colours::scrLine.withAlpha(0.6f));
         g.drawVerticalLine(juce::roundToInt(x), 0.0f, r.getHeight());
-        g.setColour(colours::dim.withAlpha(0.8f));
+        g.setColour(colours::scrDim.withAlpha(0.8f));
         const juce::String t = f >= 1000 ? juce::String((int) (f / 1000)) + "k" : juce::String((int) f);
         g.drawText(t, juce::Rectangle<float>(x + 2, r.getHeight() - 13, 30, 12), juce::Justification::left);
     }
     for (float db = -80.0f; db <= -20.0f; db += 20.0f) {
         const float y = yFor(db);
-        g.setColour(colours::line.withAlpha(0.45f));
+        g.setColour(colours::scrLine.withAlpha(0.45f));
         g.drawHorizontalLine(juce::roundToInt(y), 0.0f, r.getWidth());
-        g.setColour(colours::dim.withAlpha(0.7f));
+        g.setColour(colours::scrDim.withAlpha(0.7f));
         g.drawText(juce::String((int) db), juce::Rectangle<float>(r.getWidth() - 34, y - 12, 30, 11), juce::Justification::right);
     }
 
     g.setColour(juce::Colours::white.withAlpha(0.08f));
     g.fillPath(curve(in, true));
-    g.setColour(colours::dim.withAlpha(0.75f));
+    g.setColour(colours::scrDim.withAlpha(0.75f));
     g.strokePath(curve(in, false), juce::PathStrokeType(1.0f));
-    g.setColour(colours::teal.withAlpha(0.85f));
+    g.setColour(colours::scrTeal.withAlpha(0.85f));
     g.strokePath(curve(bg, false), juce::PathStrokeType(1.2f, juce::PathStrokeType::curved));
-    g.setColour(colours::accent);
+    g.setColour(colours::scrViolet);
     g.strokePath(curve(out, false), juce::PathStrokeType(1.6f, juce::PathStrokeType::curved));
 
     // legend
@@ -547,9 +280,9 @@ void Spectrum::paint(juce::Graphics& g) {
         g.drawText(t, juce::Rectangle<float>(lx + 14, 3, 120, 14), juce::Justification::left);
         lx += 22.0f + (float) juce::GlyphArrangement::getStringWidthInt(g.getCurrentFont(), t);
     };
-    legend(colours::dim, U("Entrée"));
-    legend(colours::accent, U("Sortie"));
-    legend(colours::teal, U("Fond mesuré"));
+    legend(colours::scrDim, U("Entrée"));
+    legend(colours::scrViolet, U("Sortie"));
+    legend(colours::scrTeal, U("Fond mesuré"));
     g.restoreState();
     g.setColour(juce::Colours::black.withAlpha(0.6f));
     g.drawRoundedRectangle(r.reduced(0.5f), 5.0f, 1.0f);
@@ -661,9 +394,9 @@ void SoundList::paint(juce::Graphics& g) {
         g.setFont(spaced(9.5f, 0.12f, true));
         g.setColour(colours::accent2);
         g.drawText(t, 6, y + 4, getWidth() - 12, headerH - 6, juce::Justification::bottomLeft, true);
-        g.setColour(juce::Colours::black.withAlpha(0.35f));
+        g.setColour(juce::Colours::black.withAlpha(0.16f));
         g.drawHorizontalLine(y + headerH - 1, 6.0f, (float) getWidth() - 6.0f);
-        g.setColour(juce::Colours::white.withAlpha(0.04f));
+        g.setColour(juce::Colours::white.withAlpha(0.7f));
         g.drawHorizontalLine(y + headerH, 6.0f, (float) getWidth() - 6.0f);
     };
     if (numHeard > 0) {
@@ -679,7 +412,7 @@ void SoundList::paint(juce::Graphics& g) {
     // stripes for readability
     for (size_t i = 0; i < order.size(); ++i)
         if (i % 2 == 1) {
-            g.setColour(juce::Colours::white.withAlpha(0.022f));
+            g.setColour(juce::Colour(0xff3a3150).withAlpha(0.045f));
             g.fillRect(rows[(size_t) order[i]]->getBounds().reduced(2, 0));
         }
 }
@@ -710,7 +443,7 @@ Content::Content(DenoiseProcessor& p)
       humMode(p.apvts, ids::humMode, U("Fréquence")),
       sounds(p),
       spectrum(p.engine),
-      output(p.apvts, ids::output, "Sortie", colours::teal) {
+      output(p.apvts, ids::output, "Sortie", colours::accent) {
 
     rows[rNoise].toggle = std::make_unique<Toggle>(p.apvts, ids::noiseOn, U("Souffle, air, bruit de fond"));
     rows[rHum].toggle = std::make_unique<Toggle>(p.apvts, ids::humOn, U("Ronflette électrique"));
@@ -761,9 +494,11 @@ Content::Content(DenoiseProcessor& p)
     reverbAmt.slider.setTooltip(U("De combien la traîne de la pièce est baissée. 6 dB : la voix sèche sans paraître étouffée."));
     rumbleHz.slider.setTooltip(U("Tout ce qui est sous cette fréquence est retiré (70 Hz convient à la plupart des voix)."));
     humMode.box.setTooltip(U("Auto : la fréquence trouvée par le diagnostic (50 Hz si aucun diagnostic)."));
-    lookMode.box.setTooltip(U("Mixage : le plugin écoute 1,2 s en avance pour reconnaître chaque son avant qu'il passe "
-                              "(Cubase compense ce délai, la voix reste calée). Direct : latence faible pour enregistrer ; "
-                              "les sons sont listés, mais seuls les silences sont nettoyés."));
+    lookMode.box.setTooltip(U("Direct (recommandé) : environ 40 ms de latence, la lecture et la pause répondent tout de suite. "
+                              "Les sons autour sont listés et les silences sont nettoyés. "
+                              "Anticipation 1,2 s : le plugin écoute 1,2 s en avance pour enlever aussi les sons reconnus "
+                              "(chien, klaxon...) dès leur premier instant ; Cubase compense ce délai mais la lecture démarre "
+                              "plus lentement. À garder pour l'export final."));
     lookMode.label.setFont(spaced(9.0f, 0.14f, true));
 
     listenBtn.setButtonText(U("Écouter ce qui est enlevé"));
@@ -1109,132 +844,69 @@ void Content::updateClicked() {
 // ---------------------------------------------------------------------------- painting
 // A brushed-metal plate with its title bar (like a KoraVox module)
 void Content::drawPlate(juce::Graphics& g, juce::Rectangle<int> area, const juce::String& title, const juce::String& eyebrow) const {
-    auto r = area.toFloat().reduced(0.5f);
-    const float rad = 11.0f;
-    g.setColour(juce::Colours::black.withAlpha(0.35f));
-    g.fillRoundedRectangle(r.translated(0.0f, 2.0f), rad);
-    juce::ColourGradient gr(juce::Colour(0xff353637), r.getX(), r.getY(), juce::Colour(0xff2a2b2c), r.getRight(), r.getBottom(), false);
-    gr.addColour(0.09, juce::Colour(0xff28292a));
-    gr.addColour(0.60, juce::Colour(0xff202122));
-    g.setGradientFill(gr);
-    g.fillRoundedRectangle(r, rad);
-    g.setTiledImageFill(brushedTexture(), 0, 0, 1.0f);
-    g.fillRoundedRectangle(r, rad);
-    g.setColour(colours::bevel.withAlpha(0.9f));
-    g.drawLine(r.getX() + rad, r.getY() + 1.0f, r.getRight() - rad, r.getY() + 1.0f, 1.0f);
-    g.setColour(juce::Colour(0xff121314));
-    g.drawLine(r.getX() + rad, r.getBottom() - 1.0f, r.getRight() - rad, r.getBottom() - 1.0f, 1.0f);
-    g.setColour(colours::border);
-    g.drawRoundedRectangle(r, rad, 1.0f);
-
-    // title bar: silver accent bar, title, eyebrow
-    const float x0 = r.getX(), y0 = r.getY();
-    const float ty = y0 + (float) titleH * 0.5f + 1.0f;
-    juce::ColourGradient bar(juce::Colour(0xffffffff), x0 + 14, ty - 8, juce::Colour(0xff7d8590), x0 + 14, ty + 8, false);
-    g.setColour(colours::accent.withAlpha(0.14f));
-    g.fillRoundedRectangle(x0 + 12.5f, ty - 9.5f, 6.0f, 19.0f, 3.0f);
-    g.setGradientFill(bar);
-    g.fillRoundedRectangle(x0 + 14.0f, ty - 8.0f, 3.0f, 16.0f, 1.5f);
-    g.setFont(font(14.0f, true));
-    const int tx = (int) x0 + 25;
-    const int titleW = juce::roundToInt(juce::GlyphArrangement::getStringWidth(font(14.0f, true), title)) + 4;
-    g.setColour(juce::Colours::black.withAlpha(0.7f));
-    g.drawText(title, tx + 1, (int) y0 + 1, titleW, titleH, juce::Justification::centredLeft, true);
-    g.setColour(colours::text);
-    g.drawText(title, tx, (int) y0, titleW, titleH, juce::Justification::centredLeft, true);
-    const int ebX = tx + titleW + 12, rightEdge = (int) r.getRight() - 14;
-    if (eyebrow.isNotEmpty() && rightEdge - ebX > 40) {
-        g.setColour(juce::Colour(0xffa9aeb5).withAlpha(0.85f));
-        g.setFont(spaced(9.5f, 0.11f));
-        g.drawText(eyebrow, ebX, (int) y0, rightEdge - ebX, titleH, juce::Justification::centredRight, true);
-    }
-    g.setColour(juce::Colours::black.withAlpha(0.35f));
-    g.drawLine(x0 + 12.0f, y0 + (float) titleH - 1.0f, r.getRight() - 12.0f, y0 + (float) titleH - 1.0f, 1.0f);
-    g.setColour(juce::Colours::white.withAlpha(0.045f));
-    g.drawLine(x0 + 12.0f, y0 + (float) titleH, r.getRight() - 12.0f, y0 + (float) titleH, 1.0f);
-
-    // corner screws
-    const float s = 3.3f, m = 7.0f, base = (float) area.getX() * 0.013f;
-    drawScrew(g, { r.getX() + m, r.getBottom() - m }, s, base + 0.4f);
-    drawScrew(g, { r.getRight() - m, r.getBottom() - m }, s, base + 1.7f);
+    style::drawPlate(g, area.toFloat(), title, eyebrow, titleH, (float) area.getX() * 0.013f);
 }
 
 void Content::paint(juce::Graphics& g) {
     const float W = (float) getWidth(), H = (float) getHeight();
-    juce::ColourGradient bg(juce::Colour(0xff252627), 0, 0, juce::Colour(0xff1f2021), W, H, false);
-    bg.addColour(0.48, juce::Colour(0xff121314));
+    // the frame behind the plates: a slightly darker satin aluminium, lavender
+    juce::ColourGradient bg(juce::Colour(0xffccc6d6), 0, 0, juce::Colour(0xffb5aec3), W, H, false);
+    bg.addColour(0.5, juce::Colour(0xffc1bacd));
     g.setGradientFill(bg);
     g.fillAll();
+    g.setTiledImageFill(brushedLightTexture(), 0, 0, 1.0f);
+    g.fillAll();
 
-    // ---- header
+    // ---- header plate
     const float hh = (float) headerH;
-    juce::ColourGradient hg(juce::Colour(0xff333435), 0, 0, juce::Colour(0xff1c1d1e), 0, hh, false);
-    hg.addColour(0.24, juce::Colour(0xff262728));
+    juce::ColourGradient hg(juce::Colour(0xfff4f1f8), 0, 0, juce::Colour(0xffd0c9dc), 0, hh, false);
+    hg.addColour(0.30, juce::Colour(0xffe9e5f0));
     g.setGradientFill(hg);
     g.fillRect(0.0f, 0.0f, W, hh);
-    g.setTiledImageFill(brushedTexture(), 0, 0, 1.0f);
+    g.setTiledImageFill(brushedLightTexture(), 0, 0, 1.0f);
     g.fillRect(0.0f, 0.0f, W, hh);
-    g.setColour(juce::Colour(0xff75777b).withAlpha(0.8f));
+    g.setColour(juce::Colours::white);
     g.drawHorizontalLine(0, 0, W);
-    g.setColour(juce::Colour(0xff4f5054));
+    g.setColour(juce::Colour(0xff8b849b));
     g.drawHorizontalLine(headerH - 1, 0, W);
     drawScrew(g, { 9.0f, 9.0f }, 3.0f, 0.6f);
     drawScrew(g, { 9.0f, hh - 9.0f }, 3.0f, 2.1f);
     drawScrew(g, { W - 9.0f, 9.0f }, 3.0f, 1.2f);
     drawScrew(g, { W - 9.0f, hh - 9.0f }, 3.0f, 0.2f);
 
-    // logo: "Diagnostic Musique" in white + "Denoise" in silver, then the mark: a noisy wave that
-    // comes out clean
+    // logo: "Diagnostic Musique" engraved, "Denoise" in violet, then the mark: a noisy line that comes
+    // out as a clean wave
     const auto lf = font(23.0f, true).withExtraKerningFactor(-0.02f);
     const juce::String a = U("Diagnostic Musique "), b = U("Denoise");
     const float aw = juce::GlyphArrangement::getStringWidth(lf, a);
     const float bw = juce::GlyphArrangement::getStringWidth(lf, b);
     g.setFont(lf);
-    g.setColour(juce::Colours::black.withAlpha(0.7f));
+    g.setColour(juce::Colours::white.withAlpha(0.9f));
     g.drawText(a + b, 25, 6, (int) (aw + bw) + 8, 30, juce::Justification::centredLeft);
-    g.setColour(juce::Colour(0xfff6f7f8));
-    g.drawText(a, 24, 5, (int) aw + 4, 30, juce::Justification::centredLeft);
     {
-        juce::ColourGradient sg(juce::Colour(0xffffffff), 0, 8, juce::Colour(0xff8d959f), 0, 32, false);
-        g.setGradientFill(sg);
+        juce::ColourGradient ig(juce::Colour(0xff3a3546), 0, 8, juce::Colour(0xff15131b), 0, 32, false);
+        g.setGradientFill(ig);
+        g.drawText(a, 24, 5, (int) aw + 4, 30, juce::Justification::centredLeft);
+        juce::ColourGradient vg(juce::Colour(0xff9a6cf5), 0, 8, juce::Colour(0xff4f2aa8), 0, 32, false);
+        g.setGradientFill(vg);
         g.drawText(b, 24 + (int) aw, 5, (int) bw + 4, 30, juce::Justification::centredLeft);
     }
-    {
-        const float mx = 24 + aw + bw + 16, my = 20.0f, mw = 64.0f;
-        juce::Path noisy, clean;
-        juce::Random rnd(7);
-        for (int i = 0; i <= 32; ++i) {
-            const float x = mx + mw * 0.5f * (float) i / 32.0f;
-            const float y = my + 7.0f * std::sin((float) i * 0.55f) + (rnd.nextFloat() - 0.5f) * 7.0f;
-            if (i == 0) noisy.startNewSubPath(x, y); else noisy.lineTo(x, y);
-        }
-        for (int i = 0; i <= 32; ++i) {
-            const float x = mx + mw * 0.5f + mw * 0.5f * (float) i / 32.0f;
-            const float y = my + 7.0f * std::sin((float) (i + 32) * 0.55f);
-            if (i == 0) clean.startNewSubPath(x, y); else clean.lineTo(x, y);
-        }
-        g.setColour(colours::dim.withAlpha(0.8f));
-        g.strokePath(noisy, juce::PathStrokeType(1.0f));
-        g.setColour(colours::accent);
-        g.strokePath(clean, juce::PathStrokeType(1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        g.setColour(colours::teal.withAlpha(0.7f));
-        g.drawLine(mx + mw * 0.5f, my - 11.0f, mx + mw * 0.5f, my + 11.0f, 1.0f);
-    }
-    g.setColour(juce::Colour(0xffb9bdc3));
+    style::drawBrandMark(g, { 24.0f + aw + bw + 14.0f, 8.0f, 74.0f, 24.0f });
+    g.setColour(colours::muted);
     g.setFont(spaced(9.0f, 0.13f));
     g.drawText(U("NETTOYAGE DE VOIX · RECONNAISSANCE DES SONS"), 25, 34, 330, 12, juce::Justification::centredLeft);
     g.setFont(font(9.5f));
     const float mbw = juce::GlyphArrangement::getStringWidth(font(9.5f), "Made By ");
-    g.setColour(juce::Colour(0xff8a8d93));
+    g.setColour(colours::dim);
     g.drawText("Made By ", 25, 47, 60, 12, juce::Justification::centredLeft);
-    g.setColour(juce::Colour(0xffdde1e6));
+    g.setColour(juce::Colour(0xff5d36b8));
     g.setFont(font(9.5f, true));
     g.drawText("Diagnostic Music (Khus)", 25 + (int) mbw, 47, 200, 12, juce::Justification::centredLeft);
 
     // side-chain LED (before the mode box)
     {
         const int right = lookMode.getX() - 16, x = right - 214;
-        drawLed(g, { (float) x + 6.0f, hh * 0.5f }, 3.5f, colours::teal, sidechainLit);
+        drawLed(g, { (float) x + 6.0f, hh * 0.5f }, 3.5f, style::colours::teal, sidechainLit);
         g.setColour(sidechainLit ? colours::muted : colours::dim);
         g.setFont(font(11.5f));
         g.drawText(sidechainText, x + 16, 0, 200, headerH, juce::Justification::centredLeft, true);
@@ -1242,13 +914,16 @@ void Content::paint(juce::Graphics& g) {
 
     // ---- the geometric band
     const float by = hh, bh = (float) bandH;
-    g.setColour(juce::Colour(0xff131415));
+    juce::ColourGradient mb(juce::Colour(0xffd9d3e3), 0, by, juce::Colour(0xffc6bfd2), 0, by + bh, false);
+    g.setGradientFill(mb);
     g.fillRect(0.0f, by, W, bh);
-    drawMotifBand(g, { 0.0f, by + 3.0f, W, bh - 6.0f }, 0.22f);
-    g.setColour(juce::Colours::black.withAlpha(0.6f));
+    g.setTiledImageFill(brushedLightTexture(), 0, 0, 1.0f);
+    g.fillRect(0.0f, by, W, bh);
+    g.setColour(juce::Colours::black.withAlpha(0.12f));
+    g.drawHorizontalLine(headerH, 0, W);
+    drawMotifBand(g, { 0.0f, by + 3.0f, W, bh - 6.0f }, 0.55f, true);
+    g.setColour(juce::Colours::black.withAlpha(0.22f));
     g.drawHorizontalLine(headerH + bandH - 1, 0, W);
-    g.setColour(juce::Colours::white.withAlpha(0.05f));
-    g.drawHorizontalLine(headerH + bandH, 0, W);
 
     // ---- plates
     drawPlate(g, rDiag, U("1 · DIAGNOSTIC"), U("ANALYSE DE LA PRISE"));
@@ -1257,25 +932,27 @@ void Content::paint(juce::Graphics& g) {
     drawPlate(g, rListen, U("4 · ÉCOUTE"), U("ENTRÉE / SORTIE"));
     for (int i = 1; i < kRows; ++i) {
         const auto& a2 = rows[i].area;
-        g.setColour(juce::Colours::black.withAlpha(0.32f));
+        g.setColour(juce::Colours::black.withAlpha(0.13f));
         g.drawHorizontalLine(a2.getY(), (float) a2.getX(), (float) a2.getRight());
-        g.setColour(juce::Colours::white.withAlpha(0.04f));
+        g.setColour(juce::Colours::white.withAlpha(0.75f));
         g.drawHorizontalLine(a2.getY() + 1, (float) a2.getX(), (float) a2.getRight());
     }
     // the sound list sits in a recessed well
     {
         auto well = soundView.getBounds().toFloat().expanded(3.0f);
-        g.setColour(juce::Colour(0xff151617));
+        juce::ColourGradient wg(juce::Colour(0xffd9d3e4), well.getX(), well.getY(), juce::Colour(0xffeeeaf4), well.getX(), well.getBottom(), false);
+        g.setGradientFill(wg);
         g.fillRoundedRectangle(well, 5.0f);
-        g.setColour(juce::Colours::black.withAlpha(0.55f));
+        g.setColour(juce::Colours::black.withAlpha(0.28f));
         g.drawRoundedRectangle(well, 5.0f, 1.0f);
-        g.setColour(juce::Colours::white.withAlpha(0.05f));
-        g.drawHorizontalLine((int) well.getBottom(), well.getX() + 5.0f, well.getRight() - 5.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.9f));
+        g.drawHorizontalLine((int) well.getBottom() + 1, well.getX() + 5.0f, well.getRight() - 5.0f);
     }
 
     // ---- footer
     const float fy = H - (float) footerH;
-    g.setColour(juce::Colour(0xff131415));
+    juce::ColourGradient fg(juce::Colour(0xffe2deea), 0, fy, juce::Colour(0xffc8c1d4), 0, H, false);
+    g.setGradientFill(fg);
     g.fillRect(0.0f, fy, W, (float) footerH);
     drawRule(g, 0, W, fy);
     g.setFont(font(10.5f));

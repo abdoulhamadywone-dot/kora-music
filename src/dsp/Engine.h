@@ -143,6 +143,9 @@ private:
     Params params;
     double sr = 0;
     int nch = 0, H = 256, N = 1024, K = 513, P = 28, preDelay = 256, latency = 0;
+    int sceneStride = 1;                        // patches skipped by the recogniser (Direct: 4)
+    float voicePres = 0.0f;                     // 0..1: the singer is singing in the current frame
+    static constexpr float kVoiceKeepNoise = 0.6f, kVoiceKeepEcho = 0.5f;   // share of the reduction spared in the phrases
     int lookMode = 0, look = 0, preLen = 256, maxPre = 256, maxLatency = 0;
     double fps = 172.0;
     float powerScale = 1.0f;   // sum of |X|^2 over bins -> mean square

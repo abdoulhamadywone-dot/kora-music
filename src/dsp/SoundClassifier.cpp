@@ -379,7 +379,7 @@ void SoundScene::push(const float* mono, int n, float boundaryDb, bool offline) 
         histGap[(size_t) row] = fe.frameLevelDb(i) < boundaryDb ? 1 : 0;
         ++framesTotal;
         histFrames = std::min(histFrames + 1, kPatchFrames);
-        if (++sinceLastPatch < kPatchHop && framesTotal != kPatchFrames) continue;
+        if (++sinceLastPatch < hopFrames && framesTotal != kPatchFrames) continue;
         if (histFrames < kPatchFrames) continue;
         sinceLastPatch = 0;
         // a patch of the last 96 frames, oldest first

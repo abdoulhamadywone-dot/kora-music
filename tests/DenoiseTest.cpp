@@ -940,6 +940,62 @@ int main(int argc, char** argv) {
         tu::writeWav(outDir + "/echo_out.wav", { y }, (int) sr);
     }
 
+    // ------------------------------------------------------------------ 1.2: the voice keeps its brightness
+    // Hiss, room tone and people further away under a singer, every stage on: in the phrases, the
+    // voice's high bands (presence, air) must come out as bright as the clean voice, not duller.
+    std::printf("[timbre]\n");
+    {
+        Session s = makeSession(sr, 40, 111);
+        const size_t n = s.mix.size();
+        // a real voice is darker than the synthetic singer: its top end (presence, air) falls off
+        // and sits close to the hiss of a home recording
+        {
+            tu::Biquad lp1, lp2;
+            lp1.set(tu::Biquad::LowPass, 3500, 0.6, 0, sr);
+            lp2.set(tu::Biquad::LowPass, 3500, 0.6, 0, sr);
+            std::mt19937 rng(115);
+            std::normal_distribution<float> nd(0, 1);
+            tu::Biquad air;
+            air.set(tu::Biquad::HighPass, 6000, 0.7, 0, sr);
+            for (size_t i = 0; i < n; ++i) {
+                float v = lp2.process(lp1.process(s.lead[i]));
+                // breath "air" while singing
+                if (s.voiced[i]) v += (float) tu::dbToAmp(-52) * 3.0f * air.process(nd(rng));
+                s.lead[i] = v;
+            }
+            s.mix = s.lead;
+        }
+        std::vector<float> bg = tu::pinkNoise(n, -64, 112);
+        add(bg, tu::whiteNoise(n, -60, 113));
+        {
+            std::vector<uint8_t> v2;
+            std::vector<Phrase> far;
+            for (double t = 0.2; t < 39; t += 0.47) far.push_back({ t, 0.3, 50 + std::fmod(t * 7, 5) });
+            add(bg, tu::singPhrases(sr, 40, far, v2, 114, -42.0, 0.9));
+        }
+        add(s.mix, bg);
+        Chans in = { s.mix };
+        Engine e; e.prepare(sr, 1);
+        analyse(e, in, nullptr);
+        Engine e2; e2.prepare(sr, 1); e2.setLearned(e.getLearned());
+        Params p; p.noiseOn = p.gateOn = p.ambOn = p.reverbOn = true;
+        Chans out = run(e2, p, in, nullptr, 512);
+        const auto y = aligned(out[0], e2.latencySamples());
+        const auto voi = inside(s.voiced, sr, true, 0.1, 3.0);
+        const size_t cut = (size_t) (2 * sr);
+        const auto bl = bandLevels(s.lead, sr, voi, cut), bo = bandLevels(y, sr, voi, cut), bi = bandLevels(s.mix, sr, voi, cut);
+        std::printf("  bands (output vs clean voice, input vs clean voice):");
+        double worstHigh = 0;
+        for (int b = 3; b < 8; ++b) {
+            std::printf(" %.0f+ %+.1f (%+.1f)", kBandEdges[b], bo[(size_t) b] - bl[(size_t) b], bi[(size_t) b] - bl[(size_t) b]);
+            if (b >= 5) worstHigh = std::min(worstHigh, bo[(size_t) b] - bl[(size_t) b]);
+        }
+        std::printf("\n");
+        CHECK(worstHigh > -1.0, "the voice is not muffled: its high bands lose at most %.1f dB", -worstHigh);
+        tu::writeWav(outDir + "/timbre_in.wav", { in[0] }, (int) sr);
+        tu::writeWav(outDir + "/timbre_out.wav", { y }, (int) sr);
+    }
+
     // ------------------------------------------------------------------ a real vocal (optional)
     // The renders are written to outDir only (never to the repository).
     if (voicePath) {

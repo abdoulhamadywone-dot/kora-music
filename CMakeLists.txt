@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(DiagnosticMusiqueDenoise VERSION 1.1.0 LANGUAGES C CXX)
+project(DiagnosticMusiqueDenoise VERSION 1.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -64,7 +64,15 @@ if (DMD_BUILD_PLUGIN)
         GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
         GIT_TAG 8.0.4
         GIT_SHALLOW ON)
-    FetchContent_MakeAvailable(JUCE)
+    # JUCE is fetched, then patched (right-to-left text crash of JUCE 8.0.4, see cmake/PatchJuce.cmake),
+    # then added. FETCHCONTENT_SOURCE_DIR_JUCE=<folder> uses a local copy instead of downloading.
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/PatchJuce.cmake)
+    FetchContent_GetProperties(JUCE)
+    if (NOT juce_POPULATED)
+        FetchContent_Populate(JUCE)
+    endif()
+    dm_patch_juce("${juce_SOURCE_DIR}")
+    add_subdirectory("${juce_SOURCE_DIR}" "${juce_BINARY_DIR}")
 
     set(DMD_FORMATS VST3 Standalone)
     if (APPLE)
@@ -106,6 +114,7 @@ if (DMD_BUILD_PLUGIN)
     target_sources(DiagnosticDenoise PRIVATE
         src/plugin/PluginProcessor.cpp
         src/plugin/PluginEditor.cpp
+        src/ui/Style.cpp
         src/plugin/Updater.cpp)
 
     target_compile_definitions(DiagnosticDenoise PUBLIC
@@ -130,6 +139,7 @@ if (DMD_BUILD_PLUGIN)
             tests/PluginFlowTest.cpp
             src/plugin/PluginProcessor.cpp
             src/plugin/PluginEditor.cpp
+            src/ui/Style.cpp
             src/plugin/Updater.cpp)
         target_compile_definitions(dmd_flowtest PRIVATE
             JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1

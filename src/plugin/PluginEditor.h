@@ -1,44 +1,44 @@
-// Diagnostic Musique Denoise — editor (French UI). Same family as KoraVox: brushed-metal plates,
-// screws, Sahel geometric band, metal switches and knobs, here in graphite grey.
+// Diagnostic Musique Denoise — editor (French UI). Same family as MBAAWKA: brushed-aluminium plates,
+// screws, Sahel geometric band, metal switches and raised 3D knobs, here in lavender and violet.
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
 #include "Updater.h"
+#include "../ui/Style.h"
 
 namespace dmdui {
 
 namespace colours {
-const juce::Colour bg       { 0xff0e0f10 };
-const juce::Colour shell    { 0xff151617 };
-const juce::Colour panel    { 0xff212224 };
-const juce::Colour panelHi  { 0xff2a2b2d };
-const juce::Colour line     { 0xff3c3d40 };
-const juce::Colour border   { 0xff4b4c50 };
-const juce::Colour bevel    { 0xff6c6e73 };
-const juce::Colour text     { 0xffeff0f2 };
-const juce::Colour muted    { 0xffb4b7bd };
-const juce::Colour dim      { 0xff7e8188 };
-const juce::Colour accent   { 0xffd3d7de }; // silver
-const juce::Colour accent2  { 0xff8f97a3 }; // steel
-const juce::Colour teal     { 0xff69c8bb };
-const juce::Colour amber    { 0xffe0a24e }; // something was found
-const juce::Colour red      { 0xffef6860 };
+// on the lavender plates (engraved inks)
+const juce::Colour bg       { 0xffc6c0d2 };
+const juce::Colour shell    { 0xffd2ccdc };
+const juce::Colour panel    { 0xff221f2b };   // dark controls (screens, boxes)
+const juce::Colour panelHi  { 0xff2c2838 };
+const juce::Colour line     { 0xffa9a1ba };
+const juce::Colour border   { 0xff9890aa };
+const juce::Colour bevel    { 0xfff2eff7 };
+const juce::Colour text     { 0xff221f2b };
+const juce::Colour muted    { 0xff48425b };
+const juce::Colour dim      { 0xff78718a };
+const juce::Colour accent   { 0xff9d72f0 }; // violet
+const juce::Colour accent2  { 0xff6f47cc }; // deep violet
+const juce::Colour teal     { 0xff17806f };
+const juce::Colour amber    { 0xffb0641a }; // something was found
+const juce::Colour red      { 0xffc0392f };
+// on the dark screen (spectrum)
+const juce::Colour scrText  { 0xffeeeaf6 };
+const juce::Colour scrDim   { 0xff8e889d };
+const juce::Colour scrLine  { 0xff34303f };
+const juce::Colour scrTeal  { 0xff69c8bb };
+const juce::Colour scrViolet{ 0xffb99bff };
 }
 
-class LookAndFeel : public juce::LookAndFeel_V4 {
+// The MBAAWKA look and feel (style::LookAndFeel), plus the tick boxes of the sound list, the row switches
+// with their bold titles, and the scroll bar.
+class LookAndFeel : public style::LookAndFeel {
 public:
     LookAndFeel();
-    void drawRotarySlider(juce::Graphics&, int x, int y, int w, int h, float pos, float start, float end, juce::Slider&) override;
     void drawToggleButton(juce::Graphics&, juce::ToggleButton&, bool highlighted, bool down) override;
-    void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour&, bool highlighted, bool down) override;
-    void drawButtonText(juce::Graphics&, juce::TextButton&, bool highlighted, bool down) override;
-    void drawComboBox(juce::Graphics&, int w, int h, bool down, int bx, int by, int bw, int bh, juce::ComboBox&) override;
-    void positionComboBoxText(juce::ComboBox&, juce::Label&) override;
-    juce::Font getComboBoxFont(juce::ComboBox&) override { return juce::Font(juce::FontOptions(12.5f)); }
-    juce::Font getPopupMenuFont() override { return juce::Font(juce::FontOptions(14.0f)); }
-    juce::Font getTextButtonFont(juce::TextButton&, int) override { return juce::Font(juce::FontOptions(12.5f)); }
-    juce::Label* createSliderTextBox(juce::Slider&) override;
-    void drawTooltip(juce::Graphics&, const juce::String& text, int width, int height) override;
     void drawScrollbar(juce::Graphics&, juce::ScrollBar&, int x, int y, int w, int h, bool vertical, int thumbStart,
                        int thumbSize, bool over, bool down) override;
 };

@@ -17,6 +17,7 @@
 #pragma once
 #include "Fft.h"
 #include "SoundCategories.h"
+#include <algorithm>
 #include <atomic>
 #include <memory>
 #include <thread>
@@ -97,6 +98,7 @@ public:
     void reset();                                            // audio thread (or while stopped)
     // audio thread: mono input; boundaryDb = level under which the singer is silent (dBFS)
     void push(const float* mono, int n, float boundaryDb, bool offline);
+    void setHopFrames(int frames) { hopFrames = std::max(1, frames); }   // audio thread
     bool pop(PatchResult& r);                                // audio thread
     int dropped() const { return droppedPatches; }
 
@@ -116,6 +118,7 @@ private:
     std::vector<unsigned char> histGap;
     long long framesTotal = 0;
     int sinceLastPatch = 0;
+    int hopFrames = kPatchHop;
     Slot slots[kSlots];
     std::atomic<int> slotWrite { 0 }, slotRead { 0 };
     Result results[kResults];
