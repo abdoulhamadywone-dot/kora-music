@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(KoraVox VERSION 2.0.0 LANGUAGES C CXX)
+project(KoraVox VERSION 2.0.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -41,6 +41,9 @@ if (KORAVOX_BUILD_TESTS)
     # developer tool: process a real recording, e.g. koravox_render voice.wav out.wav key=11 corr=1
     add_executable(koravox_render tests/RenderFile.cpp)
     target_link_libraries(koravox_render PRIVATE koravox_dsp)
+    # developer tool: harmony voice quality against a perfect harmony sung by the same synthetic singer
+    add_executable(koravox_harmonyq tests/HarmonyQuality.cpp)
+    target_link_libraries(koravox_harmonyq PRIVATE koravox_dsp)
 endif()
 
 # ------------------------------------------------------------------ Plugin

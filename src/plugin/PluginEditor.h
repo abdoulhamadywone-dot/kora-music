@@ -117,7 +117,11 @@ public:
     void resized() override;
     void paint(juce::Graphics&) override;
     void refresh(int mode, float targetMidi);
+    void mouseDown(const juce::MouseEvent&) override;
+    void paintOverChildren(juce::Graphics&) override;
     int index() const { return idx; }
+    bool isActive() const { return on.button.getToggleState(); }
+    void activate();            // switches the voice on (and the choir, if it was off)
     static constexpr int headerH = 26;
 private:
     KoraVoxProcessor& proc;

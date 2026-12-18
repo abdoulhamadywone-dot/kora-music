@@ -172,6 +172,31 @@ int main(int argc, char** argv) {
             snapshot(*editor, folder, juce::String("koravox_") + pageNames[p] + ".png");
         }
 
+        // ---- the voices: touching a control of a switched-off voice switches it on (and the choir)
+        {
+            content.pageButton(Content::HarmonyPage).triggerClick();
+            pump(100);
+            std::vector<VoiceStrip*> strips;
+            collect(content, strips);
+            check(strips.size() == 6, "six voice cards");
+            auto isOn = [&](const juce::String& id) { return proc.apvts.getRawParameterValue(id)->load() > 0.5f; };
+            set(ids::harmOn, 0);
+            pump(100);
+            check(!content.module(Content::Voices)->isPowered(), "with the choir switched off, the voices are shown dimmed");
+            if (strips.size() == 6 && !isOn(ids::voice(4, "on"))) {
+                std::vector<juce::Slider*> ks;
+                collect(*strips[4], ks);
+                check(!ks.empty() && ks[0]->onDragStart != nullptr, "voice 5 knobs react to a touch");
+                if (!ks.empty() && ks[0]->onDragStart) ks[0]->onDragStart();
+                pump(150);
+                check(isOn(ids::voice(4, "on")), "touching a knob of a switched-off voice switches it on");
+                check(isOn(ids::harmOn), "and switches the choir on");
+                check(content.module(Content::Voices)->isPowered(), "the voices are lit again");
+                snapshot(*editor, folder, "koravox_voix.png");
+                set(ids::voice(4, "on").toRawUTF8(), 0);
+            }
+        }
+
         // ---- a switched-off section is dimmed
         content.pageButton(Content::MixPage).triggerClick();
         auto set2 = [&](const char* id, float v) { if (auto* p = proc.apvts.getParameter(id)) p->setValueNotifyingHost(p->convertTo0to1(v)); };

@@ -1,3 +1,9 @@
+## Nouveautés de la version 2.0.1
+- **Réglage des voix plus clair** : une voix éteinte est grisée et affiche « Cliquer pour activer ». Toucher un bouton
+  d'une voix éteinte (intervalle, niveau, pan...) **l'allume aussitôt**, ainsi que le chœur s'il était coupé :
+  chaque réglage s'entend tout de suite. Un clic sur le titre d'une carte allume ou coupe la voix.
+- Quand le chœur est coupé, les 6 voix sont affichées en gris.
+
 ## Nouveautés de la version 2.0.0
 - **Nouvelle interface**, dans l'esprit d'Auto-Tune Pro : ardoise sombre, boutons ronds à **anneau bleu lumineux**,
   fenêtre de la taille d'Auto-Tune 8 (**1000 × 640**), qui s'agrandit ou se réduit par le coin (50 à 160 %).

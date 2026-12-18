@@ -657,6 +657,28 @@ VoiceStrip::VoiceStrip(KoraVoxProcessor& p, int i)
     target.setFont(font(13.0f, true));
     target.setColour(juce::Label::textColourId, colours::accent);
     target.setInterceptsMouseClicks(false, false);
+    // touching a control of a switched-off voice switches it on: the change is heard at once
+    for (auto* k : { &interval, &level, &pan, &formant, &detune, &delay })
+        k->slider.onDragStart = [this] { activate(); };
+}
+
+void VoiceStrip::activate() {
+    auto setOn = [this](const juce::String& id) {
+        if (auto* prm = proc.apvts.getParameter(id))
+            if (prm->getValue() < 0.5f) {
+                prm->beginChangeGesture();
+                prm->setValueNotifyingHost(1.0f);
+                prm->endChangeGesture();
+            }
+    };
+    setOn(ids::voice(idx, "on"));
+    setOn(ids::harmOn);
+}
+
+void VoiceStrip::mouseDown(const juce::MouseEvent& e) {
+    // a click on the card's title (or anywhere on a switched-off card) switches the voice on / off
+    if (e.y < headerH) on.button.triggerClick();
+    else if (!isActive()) activate();
 }
 
 void VoiceStrip::paint(juce::Graphics& g) {
@@ -678,6 +700,22 @@ void VoiceStrip::paint(juce::Graphics& g) {
     g.drawLine(8, hy + 1, r.getRight() - 8, hy + 1, 1.0f);
 }
 
+void VoiceStrip::paintOverChildren(juce::Graphics& g) {
+    if (on.button.getToggleState()) return;
+    // a switched-off voice says how to bring it in
+    auto r = getLocalBounds().withTrimmedTop(headerH + 2).toFloat();
+    g.setColour(colours::bg.withAlpha(0.45f));
+    g.fillRoundedRectangle(r.reduced(1.0f), 7.0f);
+    auto pill = r.withSizeKeepingCentre(std::min(r.getWidth() - 12.0f, 118.0f), 24.0f);
+    g.setColour(juce::Colour(0xf0151b22));
+    g.fillRoundedRectangle(pill, 12.0f);
+    g.setColour(colours::accent.withAlpha(0.55f));
+    g.drawRoundedRectangle(pill, 12.0f, 1.0f);
+    g.setColour(juce::Colour(0xffcfe9ff));
+    g.setFont(font(11.0f, true));
+    g.drawText(U("Cliquer pour activer"), pill, juce::Justification::centred);
+}
+
 void VoiceStrip::resized() {
     const int w = getWidth(), h = getHeight();
     on.setBounds(w - 40, 5, 34, headerH - 8);
@@ -696,7 +734,7 @@ void VoiceStrip::refresh(int mode, float targetMidi) {
     if (mode != lastMode) {
         lastMode = mode;
         interval.slider.updateText();
-        interval.setAlpha(mode == 3 ? 0.35f : 1.0f);
+        interval.setAlpha(mode == 3 ? 0.35f : (on.button.getToggleState() ? 1.0f : 0.4f));
         interval.slider.setEnabled(mode != 3);
     }
     const bool active = on.button.getToggleState();
@@ -704,7 +742,7 @@ void VoiceStrip::refresh(int mode, float targetMidi) {
     if (target.getText() != t) target.setText(t, juce::dontSendNotification);
     if (active != lastActive) {
         lastActive = active;
-        const float a = active ? 1.0f : 0.5f;
+        const float a = active ? 1.0f : 0.4f;
         for (auto* k : { &level, &pan, &formant, &detune, &delay }) k->setAlpha(a);
         if (mode != 3) interval.setAlpha(a);
         repaint();
@@ -1354,6 +1392,7 @@ void Content::timerCallback() {
     for (int i = 0; i < NumModules; ++i) {
         bool on = true;
         if (auto* pid = powerIds[(size_t) i]) on = proc.apvts.getRawParameterValue(pid)->load() > 0.5f;
+        if (i == Voices) on = proc.apvts.getRawParameterValue(ids::harmOn)->load() > 0.5f;   // the choir switch
         modules[(size_t) i]->setPowered(on);
     }
 
