@@ -1,23 +1,22 @@
-﻿KoraVox Harmonizer — harmoniseur vocal gratuit
+﻿Diagnostic Musique Deesser — Diagnostic Music (Khus)
+
+Un petit effet pour adoucir les voix et les morceaux :
+  DEESSER    trouve tout seul les « s », « ch », « t » trop forts et les adoucit,
+             sans étouffer la voix (bouton Sifflantes) ;
+  REDEESSER  adoucit les aigus durs de tout le morceau : le son devient fluide
+             (bouton Douceur) ;
+  CLARTÉ     ajoute de l'air, sans ramener le côté aiguisé ;
+  ÉCOUTE     pour n'entendre que ce qui est retiré.
 
 Cet installeur copie le plugin VST3 en version 64 bits ET 32 bits, au format
 reconnu par toutes les versions de Cubase (de Cubase 5 aux versions récentes) :
-    64 bits : C:\Program Files\Common Files\VST3\KoraVox.vst3
-    32 bits : C:\Program Files (x86)\Common Files\VST3\KoraVox.vst3
-Cubase utilise automatiquement celle qui correspond à sa version.
+    64 bits : C:\Program Files\Common Files\VST3\DiagnosticDeesser.vst3
+    32 bits : C:\Program Files (x86)\Common Files\VST3\DiagnosticDeesser.vst3
 
-Après l'installation, dans Cubase :
-  1. Si Cubase était ouvert pendant l'installation, fermez-le et relancez-le.
-  2. Sur votre piste de voix (piste audio), ouvrez un emplacement d'insert.
-     KoraVox Harmonizer se trouve dans la catégorie "Pitch Shift"
-     (fabricant "KoraVox Audio"). Dans les Cubase récents, vous pouvez aussi
-     taper "Kora" dans le champ de recherche.
-  3. Choisissez un preset (par exemple "Tierce + Quinte (pop)") puis réglez la
-     tonalité et la gamme de votre morceau.
+Dans Cubase : sur la piste de voix (ou sur la piste du morceau), ouvrez un
+insert, catégorie "Dynamics", fabricant "Diagnostic Music", et choisissez
+"Diagnostic Musique Deesser". Placez-le après votre autotune et votre égaliseur.
+Si Cubase était ouvert pendant l'installation, relancez-le.
 
-Cubase 5 : le plugin apparaît dans le menu des effets d'insert, catégorie
-"Pitch Shift". S'il n'y est pas, ouvrez Périphériques > Informations sur les
-plug-ins, onglet "Plug-ins VST", et vérifiez que KoraVox y est coché.
-
-Le plugin fonctionne aussi dans FL Studio, Studio One, Ableton Live, Reaper,
-Bitwig, etc. Il est gratuit et open source.
+Il fonctionne sans Internet (Internet sert seulement à signaler une nouvelle
+version).

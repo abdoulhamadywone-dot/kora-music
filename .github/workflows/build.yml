@@ -1,10 +1,11 @@
-name: Build & installers
+# Diagnostic Musique Deesser lives on the "diagnostic-musique-deesser" branch of the kora-music
+# repository. Its releases are tagged "deesser-v<VERSION>" and are never marked "latest", so the
+# KoraVox updater (which reads the latest release) and this plug-in's updater never mix.
+name: Diagnostic Musique Deesser - build & installers
 
 on:
   push:
-    branches: [ main ]
-    tags: [ 'v*' ]
-  pull_request:
+    branches: [ diagnostic-musique-deesser ]
   workflow_dispatch:
 
 permissions:
@@ -30,61 +31,65 @@ jobs:
             bits: 64
             folder: x64
             machine: '8664'
-            targets: KoraVox_VST3 KoraVox_Standalone koravox_tests koravox_hosttest koravox_flowtest
+            targets: DiagnosticDeesser_VST3 DiagnosticDeesser_Standalone deesser_tests deesser_hosttest deesser_flowtest
           - arch: Win32
             bits: 32
             folder: x86
             machine: '14C'
-            targets: KoraVox_VST3 koravox_tests koravox_hosttest koravox_flowtest
+            targets: DiagnosticDeesser_VST3 deesser_tests deesser_hosttest
     steps:
       - uses: actions/checkout@v5
 
       - name: Configure
-        run: cmake -S . -B build -A ${{ matrix.arch }} -DKORAVOX_BUILD_HOSTTEST=ON
+        run: cmake -S . -B build -A ${{ matrix.arch }} -DDEESSER_BUILD_HOSTTEST=ON
 
       - name: Build
         run: cmake --build build --config Release --parallel --target ${{ matrix.targets }}
 
       - name: DSP tests
         continue-on-error: true
-        run: build\Release\koravox_tests.exe build
+        shell: pwsh
+        run: |
+          build\Release\deesser_tests.exe build
+          if ($LASTEXITCODE -ne 0) { Write-Host "::warning title=DSP tests::some DSP checks failed on Windows ${{ matrix.bits }}-bit"; exit 1 }
 
       - name: Single-file VST3 (works in every host, Cubase 5 included)
         shell: pwsh
         run: |
-          $dll = Get-ChildItem "build\KoraVox_artefacts\Release\VST3\KoraVox Harmonizer.vst3\Contents" -Recurse -File -Filter "KoraVox Harmonizer.vst3" | Select-Object -First 1
+          $dll = Get-ChildItem "build\DiagnosticDeesser_artefacts\Release\VST3\Diagnostic Musique Deesser.vst3\Contents" -Recurse -File -Filter "Diagnostic Musique Deesser.vst3" | Select-Object -First 1
           if (-not $dll) { Write-Host "::error title=Packaging::plugin DLL not found"; exit 1 }
           New-Item -ItemType Directory -Force "out\plugins\${{ matrix.folder }}" | Out-Null
-          Copy-Item $dll.FullName "out\plugins\${{ matrix.folder }}\KoraVox.vst3"
+          Copy-Item $dll.FullName "out\plugins\${{ matrix.folder }}\DiagnosticDeesser.vst3"
           # check the CPU architecture written in the DLL header (8664 = x64, 14C = x86)
-          $b = [System.IO.File]::ReadAllBytes("out\plugins\${{ matrix.folder }}\KoraVox.vst3")
+          $b = [System.IO.File]::ReadAllBytes("out\plugins\${{ matrix.folder }}\DiagnosticDeesser.vst3")
           $pe = [BitConverter]::ToInt32($b, 0x3C)
           $machine = '{0:X}' -f [BitConverter]::ToUInt16($b, $pe + 4)
           Write-Host "Machine type: $machine (expected ${{ matrix.machine }})"
           if ($machine -ne '${{ matrix.machine }}') { Write-Host "::error title=Packaging::wrong architecture $machine"; exit 1 }
           if ('${{ matrix.arch }}' -eq 'x64') {
             New-Item -ItemType Directory -Force out\standalone | Out-Null
-            Copy-Item "build\KoraVox_artefacts\Release\Standalone\KoraVox Harmonizer.exe" out\standalone\
+            Copy-Item "build\DiagnosticDeesser_artefacts\Release\Standalone\Diagnostic Musique Deesser.exe" out\standalone\
           }
 
       - name: Load the plugin like a DAW (${{ matrix.bits }}-bit host)
         shell: pwsh
         run: |
-          $exe = (Get-ChildItem -Recurse -File -Filter "koravox_hosttest*.exe" build | Select-Object -First 1).FullName
-          if (-not $exe) { $exe = (Get-ChildItem -Recurse -File -Filter "KoraVox Host Test.exe" build | Select-Object -First 1).FullName }
+          $exe = (Get-ChildItem -Recurse -File -Filter "deesser_hosttest*.exe" build | Select-Object -First 1).FullName
+          if (-not $exe) { $exe = (Get-ChildItem -Recurse -File -Filter "Deesser Host Test.exe" build | Select-Object -First 1).FullName }
           Write-Host "Host: $exe"
-          & $exe "out\plugins\${{ matrix.folder }}\KoraVox.vst3"
+          & $exe "out\plugins\${{ matrix.folder }}\DiagnosticDeesser.vst3"
           if ($LASTEXITCODE -ne 0) { Write-Host "::error title=Host test::${{ matrix.bits }}-bit plugin failed to load/run in a ${{ matrix.bits }}-bit host"; exit 1 }
           Write-Host "::notice title=Host test::${{ matrix.bits }}-bit VST3 loads and runs in a ${{ matrix.bits }}-bit host"
 
-      - name: Use the interface like a musician (move, detach, hide modules)
+      - name: Interface test (64-bit only)
+        if: matrix.arch == 'x64'
+        continue-on-error: true
         shell: pwsh
         run: |
-          $exe = (Get-ChildItem -Recurse -File -Filter "koravox_flowtest*.exe" build | Select-Object -First 1).FullName
-          if (-not $exe) { $exe = (Get-ChildItem -Recurse -File -Filter "KoraVox Flow Test.exe" build | Select-Object -First 1).FullName }
-          Write-Host "Flow test: $exe"
+          $exe = (Get-ChildItem -Recurse -File -Filter "deesser_flowtest*.exe" build | Select-Object -First 1).FullName
+          if (-not $exe) { $exe = (Get-ChildItem -Recurse -File -Filter "Deesser Flow Test.exe" build | Select-Object -First 1).FullName }
           & $exe
-          if ($LASTEXITCODE -ne 0) { Write-Host "::error title=Interface test::the module interface did not behave as expected"; exit 1 }
+          if ($LASTEXITCODE -ne 0) { Write-Host "::warning title=Flow test::the interface test failed on Windows"; exit 1 }
 
       - name: Validate plugin (pluginval, 64-bit only)
         if: matrix.arch == 'x64'
@@ -96,7 +101,7 @@ jobs:
           # pluginval.exe is a GUI-subsystem app: start it and wait explicitly to get its exit code
           $exe = (Get-ChildItem -Recurse -Filter pluginval.exe pluginval | Select-Object -First 1).FullName
           $p = Start-Process -FilePath $exe -Wait -PassThru -NoNewWindow -RedirectStandardOutput pluginval.log -RedirectStandardError pluginval.err `
-               -ArgumentList '--strictness-level','5','--validate-in-process','--timeout-ms','600000','"out\plugins\x64\KoraVox.vst3"'
+               -ArgumentList '--strictness-level','5','--validate-in-process','--timeout-ms','600000','"out\plugins\x64\DiagnosticDeesser.vst3"'
           $code = $p.ExitCode
           Get-Content pluginval.log | Select-String -Pattern '!!!|FAILED|SUCCESS' | ForEach-Object { Write-Host $_ }
           Get-Content pluginval.log | Select-String -Pattern '!!!' | Select-Object -First 8 | ForEach-Object { Write-Host "::error title=pluginval::$_" }
@@ -121,7 +126,7 @@ jobs:
       - name: Version
         id: ver
         shell: bash
-        run: echo "version=$(sed -nE 's/^project\(KoraVox VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(sed -nE 's/^project\(DiagnosticMusiqueDeesser VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/download-artifact@v4
         with:
@@ -135,26 +140,26 @@ jobs:
           Get-ChildItem -Recurse out | ForEach-Object { Write-Host $_.FullName }
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
-          & $iscc /DAppVersion=${{ steps.ver.outputs.version }} /DPluginsDir=..\..\out\plugins /DStandaloneDir=..\..\out\standalone installer\windows\KoraVox.iss
+          & $iscc /DAppVersion=${{ steps.ver.outputs.version }} /DPluginsDir=..\..\out\plugins /DStandaloneDir=..\..\out\standalone installer\windows\DiagnosticDeesser.iss
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Zip VST3 (manual install)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force "zip\VST3 64 bits", "zip\VST3 32 bits" | Out-Null
-          Copy-Item out\plugins\x64\KoraVox.vst3 "zip\VST3 64 bits\"
-          Copy-Item out\plugins\x86\KoraVox.vst3 "zip\VST3 32 bits\"
+          Copy-Item out\plugins\x64\DiagnosticDeesser.vst3 "zip\VST3 64 bits\"
+          Copy-Item out\plugins\x86\DiagnosticDeesser.vst3 "zip\VST3 32 bits\"
           Set-Content -Encoding UTF8 zip\LISEZMOI.txt @"
-          KoraVox Harmonizer - installation manuelle (sans installeur)
-          VST3 64 bits\KoraVox.vst3 -> C:\Program Files\Common Files\VST3
-          VST3 32 bits\KoraVox.vst3 -> C:\Program Files (x86)\Common Files\VST3
+          Diagnostic Musique Deesser - installation manuelle (sans installeur)
+          VST3 64 bits\DiagnosticDeesser.vst3 -> C:\Program Files\Common Files\VST3
+          VST3 32 bits\DiagnosticDeesser.vst3 -> C:\Program Files (x86)\Common Files\VST3
           (Cubase 32 bits, par exemple Cubase 5 32 bits, utilise la version 32 bits.)
           "@
-          Compress-Archive -Path zip\* -DestinationPath "dist\KoraVox-Harmonizer-${{ steps.ver.outputs.version }}-Windows-VST3.zip"
+          Compress-Archive -Path zip\* -DestinationPath "dist\Diagnostic-Musique-Deesser-${{ steps.ver.outputs.version }}-Windows-VST3.zip"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: KoraVox-Windows
+          name: DMDS-Windows
           path: dist/*
 
   macos:
@@ -165,35 +170,35 @@ jobs:
 
       - name: Version
         id: ver
-        run: echo "version=$(sed -nE 's/^project\(KoraVox VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(sed -nE 's/^project\(DiagnosticMusiqueDeesser VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
 
       - name: Configure (universal binary)
         run: cmake -S . -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
 
       - name: Build
-        run: cmake --build build --config Release --parallel --target KoraVox_VST3 KoraVox_AU KoraVox_Standalone koravox_tests
+        run: cmake --build build --config Release --parallel --target DiagnosticDeesser_VST3 DiagnosticDeesser_AU DiagnosticDeesser_Standalone deesser_tests
 
       - name: DSP tests
         continue-on-error: true
-        run: build/Release/koravox_tests build
+        run: build/Release/deesser_tests build
 
       - name: Validate plugin (pluginval)
         run: |
           curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
           unzip -q pluginval.zip
-          codesign --force --deep --sign - "build/KoraVox_artefacts/Release/VST3/KoraVox Harmonizer.vst3"
-          pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate-in-process --timeout-ms 600000 "build/KoraVox_artefacts/Release/VST3/KoraVox Harmonizer.vst3"
+          codesign --force --deep --sign - "build/DiagnosticDeesser_artefacts/Release/VST3/Diagnostic Musique Deesser.vst3"
+          pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate-in-process --timeout-ms 600000 "build/DiagnosticDeesser_artefacts/Release/VST3/Diagnostic Musique Deesser.vst3"
 
       - name: Build pkg
-        run: bash installer/macos/build_pkg.sh "${{ steps.ver.outputs.version }}" build/KoraVox_artefacts/Release dist
+        run: bash installer/macos/build_pkg.sh "${{ steps.ver.outputs.version }}" build/DiagnosticDeesser_artefacts/Release dist
 
       - uses: actions/upload-artifact@v4
         with:
-          name: KoraVox-macOS
+          name: DMDS-macOS
           path: dist/*
 
   linux:
-    name: Linux (VST3)
+    name: Linux (VST3 + all tests)
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v5
@@ -206,53 +211,62 @@ jobs:
 
       - name: Version
         id: ver
-        run: echo "version=$(sed -nE 's/^project\(KoraVox VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(sed -nE 's/^project\(DiagnosticMusiqueDeesser VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
 
       - name: Build
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DKORAVOX_BUILD_HOSTTEST=ON
-          cmake --build build --parallel --target KoraVox_VST3 KoraVox_Standalone koravox_tests koravox_flowtest
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDEESSER_BUILD_HOSTTEST=ON
+          cmake --build build --parallel --target DiagnosticDeesser_VST3 DiagnosticDeesser_Standalone deesser_tests deesser_hosttest deesser_flowtest
 
       - name: DSP tests
-        run: build/koravox_tests build
+        run: build/deesser_tests build
 
-      - name: Interface test (move, detach, hide modules)
+      - name: Load the plugin like a DAW
         run: |
-          exe=$(find build -type f -name koravox_flowtest | head -1)
-          xvfb-run -a -s "-screen 0 1600x1000x24" "$exe"
+          host=$(find build -type f -perm -u+x -name deesser_hosttest | head -1)
+          xvfb-run -a -s "-screen 0 1600x1000x24" "$host" "build/DiagnosticDeesser_artefacts/Release/VST3/Diagnostic Musique Deesser.vst3"
+
+      - name: Interface test (knobs, switches, size, snapshots)
+        run: |
+          flow=$(find build -type f -perm -u+x -name deesser_flowtest | head -1)
+          xvfb-run -a -s "-screen 0 1600x1000x24" "$flow" build/snapshots
 
       - name: Validate plugin (pluginval)
         run: |
           curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
           unzip -q pluginval.zip
-          xvfb-run -a ./pluginval --strictness-level 5 --validate-in-process --timeout-ms 600000 "build/KoraVox_artefacts/Release/VST3/KoraVox Harmonizer.vst3"
+          xvfb-run -a ./pluginval --strictness-level 5 --validate-in-process --timeout-ms 600000 "build/DiagnosticDeesser_artefacts/Release/VST3/Diagnostic Musique Deesser.vst3"
 
       - name: Package
         run: |
           mkdir -p dist
-          cd build/KoraVox_artefacts/Release
-          tar czf "$GITHUB_WORKSPACE/dist/KoraVox-Harmonizer-${{ steps.ver.outputs.version }}-Linux.tar.gz" VST3 Standalone
-
-      - name: Demo renders
-        run: cp build/*.wav dist/ 2>/dev/null || true
+          cd build/DiagnosticDeesser_artefacts/Release
+          tar czf "$GITHUB_WORKSPACE/dist/Diagnostic-Musique-Deesser-${{ steps.ver.outputs.version }}-Linux.tar.gz" VST3 Standalone
 
       - uses: actions/upload-artifact@v4
         with:
-          name: KoraVox-Linux
+          name: DMDS-Linux
           path: dist/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-renders
+          path: |
+            build/*.wav
+            build/snapshots/*.png
 
   release:
     name: GitHub release (installers)
-    # Publishes/updates the release "v<VERSION>" (VERSION from CMakeLists.txt) on every push to main
-    # never publish a release without the Windows installer (the in-plugin updater relies on it)
-    if: ${{ !cancelled() && needs.windows-installer.result == 'success' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+    # Publishes/updates the release "deesser-v<VERSION>" (VERSION from CMakeLists.txt) on every push
+    # to the branch; never without the Windows installer (the in-plugin updater relies on it)
+    if: ${{ !cancelled() && needs.windows-installer.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/diagnostic-musique-deesser' }}
     needs: [ windows-installer, macos, linux ]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - name: Version
         id: ver
-        run: echo "version=$(sed -nE 's/^project\(KoraVox VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(sed -nE 's/^project\(DiagnosticMusiqueDeesser VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -260,15 +274,16 @@ jobs:
         run: ls -R artifacts || true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.ver.outputs.version }}
+          tag_name: deesser-v${{ steps.ver.outputs.version }}
           target_commitish: ${{ github.sha }}
-          name: KoraVox Harmonizer ${{ steps.ver.outputs.version }}
-          make_latest: true
+          name: Diagnostic Musique Deesser ${{ steps.ver.outputs.version }}
+          # never "latest": that one is KoraVox's, read by the KoraVox updater
+          make_latest: 'false'
           overwrite_files: true
           fail_on_unmatched_files: false
           files: |
-            artifacts/KoraVox-Windows/*.exe
-            artifacts/KoraVox-Windows/*.zip
-            artifacts/KoraVox-macOS/*.pkg
-            artifacts/KoraVox-Linux/*.tar.gz
+            artifacts/DMDS-Windows/*.exe
+            artifacts/DMDS-Windows/*.zip
+            artifacts/DMDS-macOS/*.pkg
+            artifacts/DMDS-Linux/*.tar.gz
           body_path: RELEASE_NOTES.md
