@@ -1,23 +1,19 @@
-﻿KoraVox Harmonizer — harmoniseur vocal gratuit
+﻿Diagnostic Musique Tempo — Diagnostic Music (Khus)
 
-Cet installeur copie le plugin VST3 en version 64 bits ET 32 bits, au format
-reconnu par toutes les versions de Cubase (de Cubase 5 aux versions récentes) :
-    64 bits : C:\Program Files\Common Files\VST3\KoraVox.vst3
-    32 bits : C:\Program Files (x86)\Common Files\VST3\KoraVox.vst3
-Cubase utilise automatiquement celle qui correspond à sa version.
+Un petit plugin qui trouve le TEMPO (BPM) et la TONALITÉ d'un instrumental.
 
-Après l'installation, dans Cubase :
-  1. Si Cubase était ouvert pendant l'installation, fermez-le et relancez-le.
-  2. Sur votre piste de voix (piste audio), ouvrez un emplacement d'insert.
-     KoraVox Harmonizer se trouve dans la catégorie "Pitch Shift"
-     (fabricant "KoraVox Audio"). Dans les Cubase récents, vous pouvez aussi
-     taper "Kora" dans le champ de recherche.
-  3. Choisissez un preset (par exemple "Tierce + Quinte (pop)") puis réglez la
-     tonalité et la gamme de votre morceau.
+Cet installeur copie le plugin VST3 en version 64 bits ET 32 bits (Cubase 5 compris) :
+    64 bits : C:\Program Files\Common Files\VST3\DiagnosticTempo.vst3
+    32 bits : C:\Program Files (x86)\Common Files\VST3\DiagnosticTempo.vst3
 
-Cubase 5 : le plugin apparaît dans le menu des effets d'insert, catégorie
-"Pitch Shift". S'il n'y est pas, ouvrez Périphériques > Informations sur les
-plug-ins, onglet "Plug-ins VST", et vérifiez que KoraVox y est coché.
+Dans Cubase :
+  1. Sur la piste de l'instrumental, ouvrez un insert : catégorie "Analyzer",
+     fabricant "Diagnostic Music", "Diagnostic Musique Tempo".
+  2. Lancez la lecture : en 5 à 10 secondes, le tempo et la tonalité s'affichent.
+     (ou cliquez "Ouvrir un fichier" / glissez le fichier sur la fenêtre :
+     l'analyse se fait sans jouer).
+  3. Cliquez "Copier" sous le tempo. Dans Cubase, cliquez sur le tempo de la
+     barre de transport (tempo fixe), faites Ctrl+V puis Entrée.
 
-Le plugin fonctionne aussi dans FL Studio, Studio One, Ableton Live, Reaper,
-Bitwig, etc. Il est gratuit et open source.
+Le son de la piste passe sans aucun changement. Le plugin fonctionne sans
+Internet (Internet sert seulement à signaler une nouvelle version).

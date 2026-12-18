@@ -5,8 +5,8 @@ set -euo pipefail
 VERSION="$1"
 ART="$2"
 OUT="$3"
-NAME="KoraVox Harmonizer"
-ID="com.koravox.harmonizer"
+NAME="Diagnostic Musique Tempo"
+ID="com.diagnosticmusic.tempo"
 WORK="$(mktemp -d)"
 mkdir -p "$OUT"
 
@@ -40,7 +40,7 @@ cat > "$WORK/distribution.xml" <<EOF
     <choice id="au" title="Plugin Audio Unit" description="Pour Logic Pro et GarageBand">
         <pkg-ref id="$ID.au"/>
     </choice>
-    <choice id="app" title="Application autonome" description="KoraVox sans DAW">
+    <choice id="app" title="Application autonome" description="Tempo sans DAW (analyse de fichiers)">
         <pkg-ref id="$ID.app"/>
     </choice>
     <pkg-ref id="$ID.vst3" version="$VERSION">vst3.pkg</pkg-ref>
@@ -50,5 +50,5 @@ cat > "$WORK/distribution.xml" <<EOF
 EOF
 
 productbuild --distribution "$WORK/distribution.xml" --package-path "$WORK" \
-             "$OUT/KoraVox-Harmonizer-$VERSION-macOS.pkg"
-echo "Built $OUT/KoraVox-Harmonizer-$VERSION-macOS.pkg"
+             "$OUT/Diagnostic-Musique-Tempo-$VERSION-macOS.pkg"
+echo "Built $OUT/Diagnostic-Musique-Tempo-$VERSION-macOS.pkg"

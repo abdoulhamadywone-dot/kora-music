@@ -1,11 +1,11 @@
-// KoraVox — host smoke test
+// Diagnostic Musique Tempo — host smoke test
 //
 // Loads the built VST3 file the way a DAW does and exercises it: scan, instantiate, process
 // audio, save/restore state and open/close the editor. Built for both 32-bit and 64-bit
 // Windows in CI, so the 32-bit plugin (used by 32-bit hosts such as Cubase 5) is loaded by a
 // real 32-bit host before every release. pluginval only exists as a 64-bit program.
 //
-// Usage: koravox_hosttest <path to .vst3 file or bundle> [--no-editor]
+// Usage: tempo_hosttest <path to .vst3 file or bundle> [--no-editor]
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <cmath>
@@ -41,7 +41,7 @@ static void check(bool ok, const juce::String& what) {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::printf("usage: koravox_hosttest <plugin.vst3> [--no-editor]\n");
+        std::printf("usage: tempo_hosttest <plugin.vst3> [--no-editor]\n");
         return 2;
     }
     const juce::String path = juce::String::fromUTF8(argv[1]);
@@ -62,8 +62,8 @@ int main(int argc, char** argv) {
     const auto& desc = *types[0];
     std::printf("  plugin: %s by %s, category %s, version %s\n", desc.name.toRawUTF8(),
                 desc.manufacturerName.toRawUTF8(), desc.category.toRawUTF8(), desc.version.toRawUTF8());
-    check(desc.name == "KoraVox Harmonizer", "plugin name");
-    check(desc.manufacturerName == "KoraVox Audio", "vendor name");
+    check(desc.name == "Diagnostic Musique Tempo", "plugin name");
+    check(desc.manufacturerName == "Diagnostic Music", "vendor name");
     check(!desc.isInstrument, "registered as an effect (insert), not an instrument");
 
     constexpr double sr = 48000.0;
@@ -85,27 +85,31 @@ int main(int argc, char** argv) {
     plugin->setRateAndBufferSizeDetails(sr, block);
     plugin->prepareToPlay(sr, block);
     std::printf("  latency: %d samples, %d programs\n", plugin->getLatencySamples(), plugin->getNumPrograms());
-    check(plugin->getLatencySamples() > 0 && plugin->getLatencySamples() < (int) sr, "reports a sane latency");
+    check(plugin->getLatencySamples() == 0, "no latency (it only listens)");
 
-    // pick a factory preset that uses harmonies, if any
-    if (plugin->getNumPrograms() > 2) plugin->setCurrentProgram(2);
 
     const int numCh = juce::jmax(plugin->getTotalNumInputChannels(), plugin->getTotalNumOutputChannels());
     juce::AudioBuffer<float> buffer(numCh, block);
     juce::MidiBuffer midi;
     double phase = 0.0;
-    bool finite = true;
+    bool finite = true, untouched = true;
     float peak = 0.0f;
     const int blocks = (int) (4.0 * sr / block);
+    juce::Random rnd(7);
     for (int b = 0; b < blocks; ++b) {
         for (int i = 0; i < block; ++i) {
             // a "sung" A3 with vibrato and harmonics
             const double f = 220.0 * std::pow(2.0, 0.3 / 12.0 * std::sin(2.0 * juce::MathConstants<double>::pi * 5.5 * b * block / sr));
             phase += 2.0 * juce::MathConstants<double>::pi * f / sr;
-            const float s = (float) (0.25 * std::sin(phase) + 0.1 * std::sin(2 * phase) + 0.05 * std::sin(3 * phase));
+            const bool hiss = (b * block / (int) (0.25 * sr)) % 2 == 1;   // a "s" every other quarter second
+            const float s = hiss ? 0.2f * (rnd.nextFloat() * 2.0f - 1.0f)
+                                 : (float) (0.25 * std::sin(phase) + 0.1 * std::sin(2 * phase) + 0.05 * std::sin(3 * phase));
             for (int c = 0; c < numCh; ++c) buffer.setSample(c, i, s);
         }
+        juce::AudioBuffer<float> before(buffer);
         plugin->processBlock(buffer, midi);
+        for (int c = 0; c < numCh; ++c)
+            for (int i = 0; i < block; ++i) if (buffer.getSample(c, i) != before.getSample(c, i)) untouched = false;
         for (int c = 0; c < plugin->getTotalNumOutputChannels(); ++c)
             for (int i = 0; i < block; ++i) {
                 const float v = buffer.getSample(c, i);
@@ -114,6 +118,7 @@ int main(int argc, char** argv) {
             }
     }
     check(finite, "output has no NaN/Inf");
+    check(untouched, "the sound passes untouched");
     check(peak > 0.01f && peak < 1.5f, "output is audible and not clipping wildly (peak " + juce::String(peak, 3) + ")");
 
     juce::MemoryBlock state;
@@ -133,14 +138,14 @@ int main(int argc, char** argv) {
             std::printf("  editor size: %d x %d\n", editor->getWidth(), editor->getHeight());
             check(editor->getWidth() >= 400 && editor->getHeight() >= 300, "editor has a usable size");
             // show it in a framed top-level window, as a DAW does
-            juce::DocumentWindow window("KoraVox host test", juce::Colours::black, juce::DocumentWindow::closeButton);
+            juce::DocumentWindow window("Tempo host test", juce::Colours::black, juce::DocumentWindow::closeButton);
             window.setUsingNativeTitleBar(true);
             window.setContentNonOwned(editor.get(), true);
             window.setVisible(true);
             juce::MessageManager::getInstance()->runDispatchLoopUntil(1500);
             check(editor->isShowing(), "editor is displayed");
-            // optional screenshot for visual checks: KORAVOX_SNAPSHOT=/path/to/file.png
-            if (auto* snap = std::getenv("KORAVOX_SNAPSHOT")) {
+            // optional screenshot for visual checks: TEMPO_SNAPSHOT=/path/to/file.png
+            if (auto* snap = std::getenv("TEMPO_SNAPSHOT")) {
                 auto img = editor->createComponentSnapshot(editor->getLocalBounds(), true, 1.0f);
                 juce::File f(juce::String::fromUTF8(snap));
                 f.deleteFile();
