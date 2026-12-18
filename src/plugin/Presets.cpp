@@ -7,17 +7,28 @@ const std::vector<FactoryPreset>& factoryPresets() {
         { "Init", "Défaut", {} },
 
         // ------------------------------------------------------------ Voix
-        { "Voix", "Voix grave (monstre)", { { "pitch", -7 }, { "formant", -5 } } },
-        { "Voix", "Voix aiguë (chipmunk)", { { "pitch", 7 }, { "formant", 6 } } },
-        { "Voix", "Enfant", { { "pitch", 5 }, { "formant", 4 } } },
-        { "Voix", "Géant", { { "pitch", -5 }, { "formant", -7 } } },
-        { "Voix", "Plus féminine", { { "pitch", 4 }, { "formant", 3 } } },
-        { "Voix", "Plus masculine", { { "pitch", -4 }, { "formant", -3 } } },
-        { "Voix", "Démon (octave dessous)", { { "pitch", -12 }, { "formant", -4 }, { "mix", 0.8f } } },
+        // métamorphose: the melody stays in the key of the song (the same note, or the octave)
+        { "Voix", "Voix grave (monstre)", { { "pitch", -12 }, { "formant", -4 } } },
+        { "Voix", "Démon", { { "pitch", -12 }, { "formant", -8 } } },
+        { "Voix", "Voix aiguë (chipmunk)", { { "pitch", 12 }, { "formant", 8 } } },
+        { "Voix", "Enfant", { { "pitch", 12 }, { "formant", 5 } } },
+        { "Voix", "Homme vers femme", { { "pitch", 12 }, { "formant", 3 } } },
+        { "Voix", "Femme vers homme", { { "pitch", -12 }, { "formant", -3 } } },
+        { "Voix", "Géant (même note)", { { "formant", -6 } } },
+        { "Voix", "Timbre plus féminin (même note)", { { "formant", 3 } } },
+        { "Voix", "Timbre plus masculin (même note)", { { "formant", -3 } } },
         { "Voix", "Doublure à l'octave", { { "pitch", -12 }, { "mix", 0.45f } } },
-        { "Voix", "Même note, autre bouche", { { "formant", 3 } } },
+
+        // ------------------------------------------------------------ Doublage
+        { "Doublage", "Doublage serré (2 voix)", { { "choir_on", 1 }, { "choir_singers", 2 }, { "choir_chord", 0 }, { "choir_human", 0.3f },
+            { "choir_variety", 0.45f }, { "choir_dist", 0.0f }, { "choir_width", 0.9f }, { "choir_lvl", -3 } } },
+        { "Doublage", "Doublage large (4 voix)", { { "choir_on", 1 }, { "choir_singers", 4 }, { "choir_chord", 0 }, { "choir_human", 0.45f },
+            { "choir_variety", 0.6f }, { "choir_dist", 0.05f }, { "choir_width", 1.0f }, { "choir_lvl", -2 } } },
+        { "Doublage", "Doublage + octave", { { "choir_on", 1 }, { "choir_singers", 4 }, { "choir_chord", 8 }, { "choir_human", 0.35f },
+            { "choir_variety", 0.5f }, { "choir_dist", 0.05f }, { "choir_width", 1.0f }, { "choir_lvl", -3 } } },
 
         // ------------------------------------------------------------ Robot
+        { "Robot", "Autotune (calé sur la tonalité)", { { "tune", 1 } } },
         { "Robot", "Robot Flatten (Ré3)", { { "flatten", 1 }, { "flatNote", 50 } } },
         { "Robot", "Robot aigu (La3)", { { "flatten", 1 }, { "flatNote", 57 }, { "formant", 2 } } },
         { "Robot", "Séquence robot (1/8)", { { "flatten", 1 }, { "flatNote", 50 },
@@ -40,20 +51,28 @@ const std::vector<FactoryPreset>& factoryPresets() {
             { "voc_timbre", 0.15f }, { "voc_glide", 60 }, { "voc_detune", 6 } } },
         { "Vocodeur", "Talkbox suit la voix", { { "voiceOn", 0 }, { "voc_on", 1 }, { "voc_type", 0 }, { "voc_source", 1 },
             { "voc_timbre", 0.2f }, { "voc_glide", 50 } } },
-        { "Vocodeur", "Talkbox en accords", { { "voiceOn", 0 }, { "voc_on", 1 }, { "voc_type", 0 }, { "voc_source", 2 }, { "voc_chord", 3 },
+        { "Vocodeur", "Talkbox en accords", { { "voiceOn", 0 }, { "voc_on", 1 }, { "voc_type", 0 }, { "voc_source", 2 }, { "voc_chord", 5 },
             { "voc_timbre", 0.25f } } },
         { "Vocodeur", "Vocodeur robot (accords)", { { "voiceOn", 0 }, { "voc_on", 1 }, { "voc_type", 1 }, { "voc_source", 2 }, { "voc_chord", 5 },
             { "voc_timbre", 0.5f }, { "voc_detune", 14 } } },
         { "Vocodeur", "Voix + talkbox", { { "voc_on", 1 }, { "voc_type", 0 }, { "voc_source", 1 }, { "voc_lvl", -4 }, { "voiceLvl", -3 } } },
 
         // ------------------------------------------------------------ Foule
-        { "Foule", "Foule à l'unisson (stade)", { { "choir_on", 1 }, { "choir_singers", 32 }, { "choir_chord", 0 }, { "choir_dist", 0.6f },
-            { "voiceLvl", -4 } } },
-        { "Foule", "Chorale majeure", { { "choir_on", 1 }, { "choir_singers", 24 }, { "choir_chord", 3 }, { "choir_dist", 0.45f } } },
-        { "Foule", "Chorale selon la gamme", { { "choir_on", 1 }, { "choir_singers", 24 }, { "choir_chord", 5 }, { "choir_dist", 0.45f } } },
-        { "Foule", "Foule à l'octave", { { "choir_on", 1 }, { "choir_singers", 16 }, { "choir_chord", 1 }, { "choir_dist", 0.4f } } },
-        { "Foule", "Petite chorale proche", { { "choir_on", 1 }, { "choir_singers", 8 }, { "choir_chord", 3 }, { "choir_dist", 0.15f },
+        // every singer its own voice; "selon la gamme" stays in the key of the song
+        { "Foule", "Chorale (selon la gamme)", { { "choir_on", 1 }, { "choir_singers", 16 }, { "choir_chord", 5 }, { "choir_dist", 0.35f },
+            { "choir_variety", 0.65f } } },
+        { "Foule", "Grande chorale (selon la gamme)", { { "choir_on", 1 }, { "choir_singers", 32 }, { "choir_chord", 5 }, { "choir_dist", 0.5f },
+            { "choir_variety", 0.7f } } },
+        { "Foule", "Chorale hommes + femmes", { { "choir_on", 1 }, { "choir_singers", 24 }, { "choir_chord", 8 }, { "choir_dist", 0.35f },
+            { "choir_variety", 0.7f } } },
+        { "Foule", "Foule à l'unisson (stade)", { { "choir_on", 1 }, { "choir_singers", 32 }, { "choir_chord", 0 }, { "choir_dist", 0.7f },
+            { "choir_human", 0.7f }, { "choir_variety", 0.8f }, { "voiceLvl", -4 } } },
+        { "Foule", "Stade hommes + femmes", { { "choir_on", 1 }, { "choir_singers", 32 }, { "choir_chord", 8 }, { "choir_dist", 0.7f },
+            { "choir_human", 0.7f }, { "choir_variety", 0.8f }, { "voiceLvl", -4 } } },
+        { "Foule", "Petite chorale proche", { { "choir_on", 1 }, { "choir_singers", 8 }, { "choir_chord", 5 }, { "choir_dist", 0.12f },
             { "choir_width", 0.6f } } },
+        { "Foule", "Chœur à l'octave", { { "choir_on", 1 }, { "choir_singers", 16 }, { "choir_chord", 1 }, { "choir_dist", 0.4f } } },
+        { "Foule", "Accord majeur parallèle (effet)", { { "choir_on", 1 }, { "choir_singers", 24 }, { "choir_chord", 3 }, { "choir_dist", 0.45f } } },
     };
     return list;
 }

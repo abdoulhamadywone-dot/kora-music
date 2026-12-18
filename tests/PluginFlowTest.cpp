@@ -220,6 +220,22 @@ int main(int argc, char** argv) {
         check(std::abs(pitch.slider.getInterval() - 1.0) < 1e-6, "without Fin the knob steps by semitones again");
         set(proc, ids::pitch, 0); set(proc, ids::formant, 0);
 
+        // ---- Autotune: off by default (nothing is corrected), one click to switch it, one to mute it again
+        {
+            std::vector<juce::ToggleButton*> tbs;
+            collect(content, tbs);
+            juce::ToggleButton* at = nullptr;
+            for (auto* t : tbs) if (t->getButtonText() == "AUTOTUNE") at = t;
+            check(at != nullptr && !at->getToggleState() && param(proc, ids::tune) < 0.5f, "the AUTOTUNE switch is there, off by default");
+            if (at != nullptr) {
+                at->triggerClick(); pump(60);
+                check(param(proc, ids::tune) > 0.5f, "a click switches the autotune on");
+                at->triggerClick(); pump(60);
+                check(param(proc, ids::tune) < 0.5f, "and another click mutes it");
+            }
+            check(param(proc, ids::key) < 0.5f, "the key is detected from the voice by default (Auto)");
+        }
+
         // ---- Flatten on a note: the screen shows the heard note
         set(proc, ids::flatten, 1); set(proc, ids::flatNote, 50);
         for (int k = 0; k < 20; ++k) { render(proc, 3); pump(20); }

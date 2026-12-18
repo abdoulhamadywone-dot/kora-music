@@ -20,7 +20,7 @@ void Engine::prepare(double sampleRate, int maxBlockSize) {
     latency = std::max(latency, Talkbox::kWin / 2 + 64 + 8);
     ring.prepare(latency + 64 + (int) std::ceil(4.0f * tMax) + Talkbox::kWin + 256);
     lead.prepare((int) std::ceil(4.0f * tMax) + 512);
-    for (auto& t : tones) t.prepare((int) std::ceil(4.0f * tMax) + 512);
+    for (auto& v : singerVoice) v.prepare((int) std::ceil(4.0f * tMax) + 512);
     ctl.assign((size_t) MarkTracker::kCap, {});
     for (auto* b : { &monoIn, &dryL, &dryR, &leadOut, &toneOut, &busL, &busR }) b->assign(64, 0.0f);
     vocWin.assign(Talkbox::kWin, 0.0f);
@@ -31,20 +31,34 @@ void Engine::prepare(double sampleRate, int maxBlockSize) {
     while (amSize < (latency + 4096) / 32 + 16) amSize <<= 1;
     amRing.assign((size_t) amSize, 0.0f);
     amMask = amSize - 1;
-    // crowd: each singer a little late (8-45 ms) and wandering slowly
-    for (int t = 0; t < kTones; ++t) {
-        toneDelay[(size_t) t].prepare((int) (0.08 * sr));
-        for (int s = 0; s < kMaxSingers / kTones; ++s) {
-            const int id = t * (kMaxSingers / kTones) + s;
-            auto& m = singerMod[(size_t) t][(size_t) s];
-            m.seed(911u + (unsigned) id * 131u);
-            m.setRate(0.25f + 0.045f * (float) ((id * 7) % 11), fsr);
-            singerBase[(size_t) t][(size_t) s] = 0.008f + 0.037f * (float) ((id * 37) % 29) / 28.0f;
-            // pans spread evenly, interleaved between the chord tones
-            const float u = ((float) ((id * 13) % kMaxSingers) + 0.5f) / (float) kMaxSingers;
-            singerPan[(size_t) t][(size_t) s] = 2.0f * u - 1.0f;
-            singerGain[(size_t) t][(size_t) s] = 0.7f + 0.3f * (float) ((id * 53) % 17) / 16.0f;
-        }
+    // crowd: every singer its own person. Values spread evenly (low-discrepancy sequences), so even
+    // a small crowd has a low and a high voice, a left and a right one, and no two alike.
+    auto frac = [](double x) { return (float) (x - std::floor(x)); };
+    auto hash01 = [](uint32_t x) {
+        x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
+        return (float) (x & 0xFFFFFF) / 16777215.0f;
+    };
+    auto vdc = [](int k) { float v = 0, b = 0.5f; while (k > 0) { if (k & 1) v += b; b *= 0.5f; k >>= 1; } return v; };
+    constexpr float twoPi = 6.2831853f;
+    for (int i = 0; i < kMaxSingers; ++i) {
+        auto& d = singer[(size_t) i];
+        auto h = [&](uint32_t k) { return hash01((uint32_t) i * 7919u + k * 104729u + 17u); };
+        d.spread = 2.0f * frac(0.25 + 0.6180339887 * (double) i) - 1.0f;      // vocal tract, -1..1
+        d.detune = 2.0f * h(1) - 1.0f;
+        d.f1 = 0.05f + 0.18f * h(2); d.p1 = twoPi * h(3);
+        d.f2 = 0.17f + 0.38f * h(4); d.p2 = twoPi * h(5);
+        d.vibRate = 4.6f + 1.6f * h(6); d.vibPhase = twoPi * h(7);
+        d.vibDepth = h(8) < 0.25f ? 0.0f : h(8);
+        d.delay = frac(0.3 + 0.7548776662 * (double) i);
+        d.dF = 0.07f + 0.22f * h(9); d.dP = twoPi * h(10);
+        const int k = i / 2;
+        const float m = k == 0 ? 0.85f : 0.2f + 0.8f * vdc(k);
+        d.pan = (i % 2 == 0 ? -1.0f : 1.0f) * m;
+        d.gain = 0.72f + 0.28f * h(11);
+        d.bright = 2.0f * h(12) - 1.0f;
+        d.slot = i % kTones;
+        d.otherOctave = (i % 5 == 2) || (i % 5 == 4);
+        singerDelay[(size_t) i].prepare((int) (0.07 * sr) + 64);
     }
     room.prepare(fsr);
     room.size = 0.6f; room.damping = 0.45f; room.preDelayMs = 18.0f; room.width = 1.0f;
@@ -62,15 +76,20 @@ void Engine::reset() {
     marks.reset();
     ring.clear();
     lead.reset();
-    for (auto& t : tones) t.reset();
+    for (auto& v : singerVoice) v.reset();
+    for (auto& d : singerDelay) d.clear();
+    for (auto& d : singer) { d.active = false; d.lp = 0.0f; }
     for (auto& c : ctl) c = {};
+    quant.reset();
+    corr = 0.0f; corrOn = false;
+    pcHist.fill(0.0); pcTotal = 0.0; nextKeyEval = 0.0; keyNow = -1; keyMinor = false;
+    keyInUse.store(-1); keyDetected.store(false);
     dryDelayL.clear(); dryDelayR.clear();
     amFollow.reset();
     std::fill(amRing.begin(), amRing.end(), 0.0f);
     flatPrev = 0.0f;
     outHint = 0;
     lastVoicedMidi = lastBentMidi = 0.0f;
-    for (auto& d : toneDelay) d.clear();
     for (auto& b : crowdLp) b.reset();
     choirMix = vocMix = voicedSmooth = 0.0f;
     synth.reset();
@@ -111,10 +130,19 @@ float Engine::modSum(ModTarget target, int64_t t, float markMidi, const EnginePa
     return s;
 }
 
-// intervals (semitones) of the chord tones on `note`; returns how many tones are distinct voices
-int Engine::chordIntervals(ChoirChord c, float note, const EngineParams& p, int* iv) const {
+// the key in use: set by hand, or detected from the voice (major / natural minor)
+bool Engine::keyOf(const EngineParams& p, int& key, int& scale) const {
+    if (p.key >= 0) { key = p.key % 12; scale = std::clamp(p.scale, 0, (int) Scale::Count - 1); return true; }
+    if (keyNow >= 0) { key = keyNow; scale = keyMinor ? (int) Scale::NaturalMinor : (int) Scale::Major; return true; }
+    key = 0; scale = (int) Scale::Chromatic;
+    return false;
+}
+
+// intervals (semitones) of the chord tones on `note`
+void Engine::chordIntervals(ChoirChord c, float note, bool keyKnown, int key, int scale, int* iv) const {
     switch (c) {
-        case ChoirChord::Unison:  iv[0] = 0; iv[1] = 0; iv[2] = 0; iv[3] = 0; break;
+        case ChoirChord::Unison:
+        case ChoirChord::UnisonMixed: iv[0] = 0; iv[1] = 0; iv[2] = 0; iv[3] = 0; break;
         case ChoirChord::Octaves: iv[0] = 0; iv[1] = 12; iv[2] = -12; iv[3] = 0; break;
         case ChoirChord::Fifth:   iv[0] = 0; iv[1] = 7; iv[2] = -5; iv[3] = 12; break;
         case ChoirChord::Major:   iv[0] = 0; iv[1] = 4; iv[2] = 7; iv[3] = 12; break;
@@ -122,8 +150,10 @@ int Engine::chordIntervals(ChoirChord c, float note, const EngineParams& p, int*
         case ChoirChord::Sus4:    iv[0] = 0; iv[1] = 5; iv[2] = 7; iv[3] = 12; break;
         case ChoirChord::Seventh: iv[0] = 0; iv[1] = 4; iv[2] = 7; iv[3] = 10; break;
         case ChoirChord::Scale: default: {
-            // a third and a fifth inside the key and scale, on the sung note, plus the octave
-            const uint16_t mask = transposeMask(scaleMask((Scale) std::clamp(p.scale, 0, (int) Scale::Count - 1)), p.key);
+            if (!keyKnown) { iv[0] = 0; iv[1] = 4; iv[2] = 7; iv[3] = 12; break; }   // key not known yet: a major chord
+            // a third and a fifth inside the key, counted from the key note nearest to the sung note
+            // (the interval is then applied to the real sung pitch: the singer's intonation is kept)
+            const uint16_t mask = transposeMask(scaleMask((Scale) scale), key);
             const int n = nearestInMask(note, mask);
             iv[0] = 0;
             iv[1] = stepInMask(n, 2, mask) - n;
@@ -132,13 +162,57 @@ int Engine::chordIntervals(ChoirChord c, float note, const EngineParams& p, int*
             break;
         }
     }
-    return kTones;
+}
+
+// key detection: how long each note of the scale is sung, against the major and minor key profiles
+// (Krumhansl-Kessler). Decided on the input time of the marks, so it never depends on the host blocks.
+void Engine::observeKey(const PitchMark& m) {
+    if (m.voiced && m.midi > 0.0f && m.clarity > 0.6f) {
+        const int n = (int) std::lround(m.midi);
+        const float dev = std::fabs(m.midi - (float) n);
+        const double w = (double) m.period / sr * (double) std::max(0.0f, 1.0f - 2.5f * dev);   // slides count less
+        pcHist[(size_t) (((n % 12) + 12) % 12)] += w;
+        pcTotal += w;
+    }
+    if (m.pos < nextKeyEval) return;
+    nextKeyEval = m.pos + 0.25 * sr;
+    const double fade = std::exp(-0.25 / 25.0);
+    for (auto& h : pcHist) h *= fade;
+    pcTotal *= fade;
+    if (pcTotal < 2.0) return;                                   // about 2 s of singing first
+    static const double maj[12] = { 6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88 };
+    static const double mnr[12] = { 6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17 };
+    auto corrWith = [&](const double* prof, int key) {
+        double mx = 0, my = 0;
+        for (int i = 0; i < 12; ++i) { mx += pcHist[(size_t) ((i + key) % 12)]; my += prof[i]; }
+        mx /= 12; my /= 12;
+        double sxy = 0, sxx = 0, syy = 0;
+        for (int i = 0; i < 12; ++i) {
+            const double x = pcHist[(size_t) ((i + key) % 12)] - mx, y = prof[i] - my;
+            sxy += x * y; sxx += x * x; syy += y * y;
+        }
+        return sxy / std::sqrt(sxx * syy + 1e-12);
+    };
+    int bestKey = 0; bool bestMinor = false; double best = -2.0, current = -2.0;
+    for (int k = 0; k < 12; ++k)
+        for (int mi = 0; mi < 2; ++mi) {
+            const double c = corrWith(mi ? mnr : maj, k);
+            if (c > best) { best = c; bestKey = k; bestMinor = mi != 0; }
+            if (k == keyNow && (mi != 0) == keyMinor) current = c;
+        }
+    if (keyNow < 0 || ((bestKey != keyNow || bestMinor != keyMinor) && best > current + 0.05)) {
+        keyNow = bestKey;
+        keyMinor = bestMinor;
+    }
 }
 
 // ------------------------------------------------------------------ per pitch mark
 void Engine::controlMark(int64_t k, const PitchMark& m, const EngineParams& p) {
     auto& c = ctl[(size_t) (k & (MarkTracker::kCap - 1))];
     const int64_t t = (int64_t) m.pos;
+    observeKey(m);
+    int key = 0, scale = 0;
+    const bool keyKnown = keyOf(p, key, scale);
     float shift = std::clamp(p.pitch + 12.0f * modSum(ModTarget::Pitch, t, m.voiced ? m.midi : 0.0f, p), -24.0f, 24.0f);
     float bent = 0.0f;
     if (m.voiced && m.midi > 0.0f) {
@@ -147,21 +221,44 @@ void Engine::controlMark(int64_t k, const PitchMark& m, const EngineParams& p) {
             const float target = p.flattenNote;
             flatPrev = flatPrev <= 0.0f ? target : flatPrev + (target - flatPrev) * 0.5f;
             shift += flatPrev - m.midi;
+            corrOn = false;
         } else {
             flatPrev = 0.0f;
+            if (p.correct) {
+                // Autotune: the note goes to the nearest note of the key (chromatic while the key is not known)
+                const float sung = m.midi + shift;
+                const uint16_t mask = keyKnown ? transposeMask(scaleMask((Scale) scale), key) : (uint16_t) 0xFFF;
+                const float want = (float) quant.process(sung, mask) - sung;
+                const float a = 1.0f - std::exp(-m.period / (0.004f * (float) sr));
+                corr = corrOn ? corr + (want - corr) * a : want;
+                corrOn = true;
+                shift += corr;
+            } else {
+                corrOn = false;
+            }
         }
         bent = m.midi + shift;
     }
     c[0] = { shift, 1.0f };
-    // crowd tones on the bent note
+
+    // ---- crowd: every singer follows the melody (and its slides) with its own little habits
     int iv[kTones];
-    chordIntervals(p.choirChord, bent > 0.0f ? bent : 60.0f, p, iv);
-    static const float detune[kTones] = { 0.0f, 0.09f, -0.11f, 0.06f };   // semitones, the people are not perfect
-    for (int j = 0; j < kTones; ++j) {
-        const float h = p.choirHuman;
-        c[(size_t) (1 + j)] = { std::clamp(shift + (float) iv[j] + detune[j] * h, -36.0f, 36.0f), 1.0f };
-        if (m.voiced) choirNotes[j].store(bent > 0.0f ? (float) std::lround(bent) + (float) iv[j] : 0.0f, std::memory_order_relaxed);
+    chordIntervals(p.choirChord, bent > 0.0f ? bent : 60.0f, keyKnown, key, scale, iv);
+    if (bent > 0.0f) mixedUp = bent < 57.0f;                    // low singer: the others an octave up
+    const float hum = p.choirHuman;
+    const double ts = (double) t / sr;
+    constexpr double twoPi = 6.283185307179586;
+    for (int i = 0; i < kMaxSingers; ++i) {
+        const Singer& d = singer[(size_t) i];
+        float st = (float) iv[d.slot];
+        if (p.choirChord == ChoirChord::UnisonMixed && d.otherOctave) st = mixedUp ? 12.0f : -12.0f;
+        const float cents = d.detune * (2.0f + 16.0f * hum)
+                          + (float) (0.6 * std::sin(twoPi * d.f1 * ts + d.p1) + 0.4 * std::sin(twoPi * d.f2 * ts + d.p2)) * (1.5f + 9.0f * hum)
+                          + d.vibDepth * (float) std::sin(twoPi * d.vibRate * ts + d.vibPhase) * (3.0f + 12.0f * hum);
+        c[(size_t) (1 + i)] = { std::clamp(shift + st + 0.01f * cents, -36.0f, 36.0f), 1.0f };
     }
+    if (m.voiced && bent > 0.0f)
+        for (int j = 0; j < kTones; ++j) choirNotes[j].store(bent + (float) iv[j], std::memory_order_relaxed);
 }
 
 // ------------------------------------------------------------------ audio
@@ -272,52 +369,73 @@ void Engine::processChunk(int n, const EngineParams& p, const int* midiNotes, in
         busR[(size_t) i] = busL[(size_t) i];
     }
 
-    // ---- crowd
+    // ---- crowd: one voice per singer
     const float cTarget = p.choirOn ? 1.0f : 0.0f;
     const float c0 = choirMix;
     choirMix += (cTarget - choirMix) * std::min(1.0f, (float) n / (0.03f * fsr));
     if (p.choirOn || c0 > 1.0e-4f) {
-        const int singersPerTone = std::clamp(p.choirSingers, 4, kMaxSingers) / kTones;
-        const float norm = 1.0f / std::sqrt((float) (singersPerTone * kTones));
-        static const float toneFormant[kTones] = { 0.0f, 0.7f, -0.8f, 0.35f };
+        const int nS = std::clamp(p.choirSingers, 2, kMaxSingers);
+        const bool doubling = nS <= 4;
+        const float norm = 1.25f / std::sqrt((float) nS);
         const float cg = dbToGain(p.choirDb + choirModDb) / dbToGain(p.choirDb);
+        const float var = p.choirVariety, hum = p.choirHuman;
+        // colour: a gentle tilt around 1.6 kHz, darker or brighter for each singer
+        const float lpA = 1.0f - std::exp(-6.2831853f * 1600.0f / fsr);
+        const double to = (double) o / sr;
         std::array<float, 64> cl {}, cr {};
-        for (int j = 0; j < kTones; ++j) {
-            const float fj = std::clamp(formantSt + toneFormant[j] * p.choirHuman * 1.5f, -12.0f, 12.0f);
-            tones[(size_t) j].render(o, n, marks, ring, std::exp2(fj / 12.0f), ctlOf(1 + j), toneOut.data());
-            auto& dl = toneDelay[(size_t) j];
-            for (int i = 0; i < n; ++i) dl.push(toneOut[(size_t) i]);
-            for (int s = 0; s < singersPerTone; ++s) {
-                auto& mod = singerMod[(size_t) j][(size_t) s];
-                const float w = mod.advance(n);                       // -1..1, slow
-                const float base = singerBase[(size_t) j][(size_t) s] * (0.35f + 0.65f * p.choirHuman);
-                const float dSamples = (0.004f + base + 0.0025f * p.choirHuman * w) * fsr;
-                const float pan = singerPan[(size_t) j][(size_t) s] * p.choirWidth;
-                const float gl = std::sqrt(0.5f * (1.0f - pan)), gr = std::sqrt(0.5f * (1.0f + pan));
-                const float g = singerGain[(size_t) j][(size_t) s] * norm;
-                for (int i = 0; i < n; ++i) {
-                    // read back in the delay line: older for the earlier samples of the chunk
-                    const float v = dl.read(dSamples + (float) (n - i)) * g;
-                    cl[(size_t) i] += v * gl;
-                    cr[(size_t) i] += v * gr;
-                }
+        for (int i = 0; i < kMaxSingers; ++i) {
+            Singer& d = singer[(size_t) i];
+            if (i >= nS) {
+                if (d.active) { singerVoice[(size_t) i].reset(); singerDelay[(size_t) i].clear(); d.lp = 0.0f; d.active = false; }
+                continue;
+            }
+            d.active = true;
+            // vocal tract: from a small to a big person; the octave singers of "hommes + femmes" get the
+            // mouth that goes with their octave
+            float fst = formantSt + d.spread * (0.4f + 3.6f * var);
+            if (p.choirChord == ChoirChord::UnisonMixed && d.otherOctave) fst += mixedUp ? 2.5f : -2.5f;
+            fst = std::clamp(fst, -12.0f, 12.0f);
+            singerVoice[(size_t) i].render(o, n, marks, ring, std::exp2(fst / 12.0f), ctlOf(1 + i), toneOut.data());
+            // timing: a doubled voice stays tight, a crowd is looser
+            const float baseMs = 2.0f + (doubling ? (5.0f + 13.0f * hum) : (6.0f + 30.0f * hum)) * d.delay;
+            const float modMs = (0.3f + 1.5f * hum) * (float) std::sin(6.283185307 * d.dF * to + d.dP);
+            const float dSamples = std::max(2.0f, (baseMs + modMs) * 0.001f * fsr);
+            const float tilt = 1.0f + d.bright * 0.6f * var;
+            const float pan = d.pan * p.choirWidth;
+            const float g = d.gain * norm;
+            const float gl = g * std::sqrt(0.5f * (1.0f - pan)), gr = g * std::sqrt(0.5f * (1.0f + pan));
+            // place: level and a small time difference between the ears (the far ear hears it later)
+            const float itd = std::fabs(pan) * 0.0006f * fsr;
+            const float dL = dSamples + (pan > 0.0f ? itd : 0.0f), dR = dSamples + (pan < 0.0f ? itd : 0.0f);
+            auto& dl = singerDelay[(size_t) i];
+            for (int j = 0; j < n; ++j) {
+                const float x = toneOut[(size_t) j];
+                d.lp += lpA * (x - d.lp);
+                dl.push(d.lp + tilt * (x - d.lp));
+                cl[(size_t) j] += dl.read(dL) * gl;
+                cr[(size_t) j] += dl.read(dR) * gr;
             }
         }
-        const float lpHz = 12000.0f - 7000.0f * p.choirDistance;
+        // distance: further away = darker, more room, a little quieter
+        const float dist = p.choirDistance;
+        const float lpHz = 15000.0f - 8000.0f * dist;
         crowdLp[0].set(Biquad::LowPass, lpHz, 0.7f, 0, fsr);
         crowdLp[1].set(Biquad::LowPass, lpHz, 0.7f, 0, fsr);
+        const float wet = 0.04f + 0.55f * dist * dist, direct = 1.0f - 0.35f * dist;
         for (int i = 0; i < n; ++i) {
             const float a = c0 + (choirMix - c0) * (float) (i + 1) / (float) n;
             float l = crowdLp[0].process(cl[(size_t) i]), r = crowdLp[1].process(cr[(size_t) i]);
             float rl = 0, rr = 0;
             room.process(l, r, rl, rr);
-            const float wet = p.choirDistance;
-            const float g = gChoir.next() * cg * a * 1.4f;
-            busL[(size_t) i] += (l * (1.0f - 0.5f * wet) + rl * wet * 1.2f) * g;
-            busR[(size_t) i] += (r * (1.0f - 0.5f * wet) + rr * wet * 1.2f) * g;
+            const float g = gChoir.next() * cg * a;
+            busL[(size_t) i] += (l * direct + rl * wet) * g;
+            busR[(size_t) i] += (r * direct + rr * wet) * g;
         }
     } else {
-        for (auto& t : tones) if (t.isStarted()) t.reset();
+        for (int i = 0; i < kMaxSingers; ++i) {
+            Singer& d = singer[(size_t) i];
+            if (d.active) { singerVoice[(size_t) i].reset(); singerDelay[(size_t) i].clear(); d.lp = 0.0f; d.active = false; }
+        }
         for (int i = 0; i < n; ++i) gChoir.next();
     }
 
@@ -333,19 +451,23 @@ void Engine::processChunk(int n, const EngineParams& p, const int* midiNotes, in
         if (p.vocSource == VocSource::Midi && numMidiNotes > 0) {
             for (int i = 0; i < numMidiNotes && count < CarrierSynth::kVoices; ++i) notes[count++] = (float) (midiNotes[i] + oct);
         } else if (lastBentMidi > 0.0f) {
-            // the note being sung (after Hauteur / Flatten), on the key's notes
-            const uint16_t mask = transposeMask(scaleMask((Scale) std::clamp(p.scale, 0, (int) Scale::Count - 1)), p.key);
-            const float root = (float) nearestInMask(lastBentMidi, mask) + (float) oct;
+            // the note being sung (after Hauteur / Flatten / Autotune), followed exactly: slides,
+            // vibrato and the singer's own intonation; the chord is built on it
+            int key = 0, scale = 0;
+            const bool keyKnown = keyOf(p, key, scale);
+            const float root = (p.correct || p.flatten ? (float) std::lround(lastBentMidi) : lastBentMidi) + (float) oct;
             notes[count++] = root;
             if (p.vocSource == VocSource::Chord) {
                 int iv[kTones];
-                chordIntervals(p.vocChord == ChoirChord::Unison ? ChoirChord::Major : p.vocChord, root, p, iv);
+                const ChoirChord ch = (p.vocChord == ChoirChord::Unison || p.vocChord == ChoirChord::UnisonMixed) ? ChoirChord::Major : p.vocChord;
+                chordIntervals(ch, root, keyKnown, key, scale, iv);
                 for (int j = 1; j < kTones && count < CarrierSynth::kVoices; ++j)
                     if (iv[j] != 0 && iv[j] != 12) notes[count++] = root + (float) iv[j];
                 notes[count++] = root - 12.0f;                 // a bass under the chord
             }
         }
-        synth.setNotes(notes, count, p.vocGlideMs);
+        if (p.vocSource == VocSource::Midi && numMidiNotes > 0) synth.setNotes(notes, count, p.vocGlideMs);
+        else synth.setContinuous(notes, count, 6.0f);
         vocPlaying.store(synth.playing());
         // the voice around this chunk, for the mouth
         const int64_t c = o + n / 2 - Talkbox::kWin / 2;
@@ -385,6 +507,13 @@ void Engine::processChunk(int n, const EngineParams& p, const int* midiNotes, in
     }
 
     // display values
+    {
+        int key = 0, scale = 0;
+        const bool known = keyOf(p, key, scale);
+        keyInUse.store(known ? key : -1);
+        scaleInUse.store(scale);
+        keyDetected.store(p.key < 0 && known);
+    }
     sungMidi.store(voicedOut ? markMidi : 0.0f);
     outMidi.store(voicedOut ? markMidi + markShift : 0.0f);
     pitchNow.store(markShift);

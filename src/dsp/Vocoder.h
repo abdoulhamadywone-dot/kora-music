@@ -68,6 +68,24 @@ public:
         noteCount = count;
     }
 
+    // notes that follow the voice continuously (slides, vibrato): note i always on voice i, so a
+    // moving chord never jumps from one oscillator to another; smoothMs removes the analysis steps
+    void setContinuous(const float* notes, int count, float smoothMs) {
+        count = std::clamp(count, 0, kVoices);
+        const float g = std::exp(-1.0f / (0.001f * std::max(0.5f, smoothMs) * sr));
+        for (int v = 0; v < kVoices; ++v) {
+            Voice& vo = voices[(size_t) v];
+            if (v < count) {
+                if (!vo.on) { vo.cur = notes[v]; vo.on = true; }
+                vo.note = notes[v];
+                vo.glide = g;
+            } else {
+                vo.on = false;
+            }
+        }
+        noteCount = count;
+    }
+
     // timbre 0..1: saw -> square; detune: cents between the two oscillators of each voice
     inline float next(float timbre, float detuneCents) {
         float sum = 0.0f;

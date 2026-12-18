@@ -18,6 +18,7 @@ static juce::String U(const char* s) { return juce::String::fromUTF8(s); }
 
 juce::StringArray keyNames() {
     juce::StringArray s;
+    s.add(U("Auto (détectée)"));
     for (int i = 0; i < 12; ++i) s.add(juce::String(koravox::noteNameFr(i)) + " (" + koravox::noteNameEn(i) + ")");
     return s;
 }
@@ -70,6 +71,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout KossamProcessor::createLayou
     l.add(std::make_unique<APF>(juce::ParameterID { ids::outLvl, 1 }, "Sortie", NR(-24.0f, 12.0f, 0.1f), 0.0f,
                                 juce::AudioParameterFloatAttributes().withStringFromValueFunction(db)));
     l.add(std::make_unique<APB>(juce::ParameterID { ids::limiter, 1 }, "Limiteur", true));
+    l.add(std::make_unique<APB>(juce::ParameterID { ids::tune, 1 }, "Autotune", false));
     l.add(std::make_unique<APC>(juce::ParameterID { ids::key, 1 }, U("Tonalité"), keyNames(), 0));
     l.add(std::make_unique<APC>(juce::ParameterID { ids::scale, 1 }, "Gamme", scaleNames(), 0));
 
@@ -142,11 +144,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout KossamProcessor::createLayou
 
     // ---- crowd
     l.add(std::make_unique<APB>(juce::ParameterID { ids::choir("on"), 1 }, "Foule active", false));
-    l.add(std::make_unique<API>(juce::ParameterID { ids::choir("singers"), 1 }, "Foule chanteurs", 4, 32, 16));
+    l.add(std::make_unique<API>(juce::ParameterID { ids::choir("singers"), 1 }, "Foule chanteurs", 2, 32, 16));
     l.add(std::make_unique<APC>(juce::ParameterID { ids::choir("chord"), 1 }, "Foule accord", chordNames(), 0));
     l.add(std::make_unique<APF>(juce::ParameterID { ids::choir("width"), 1 }, "Foule largeur", NR(0.0f, 1.0f, 0.01f), 0.8f,
                                 juce::AudioParameterFloatAttributes().withStringFromValueFunction(pct)));
     l.add(std::make_unique<APF>(juce::ParameterID { ids::choir("human"), 1 }, "Foule humain", NR(0.0f, 1.0f, 0.01f), 0.5f,
+                                juce::AudioParameterFloatAttributes().withStringFromValueFunction(pct)));
+    l.add(std::make_unique<APF>(juce::ParameterID { ids::choir("variety"), 1 }, "Foule timbres", NR(0.0f, 1.0f, 0.01f), 0.6f,
                                 juce::AudioParameterFloatAttributes().withStringFromValueFunction(pct)));
     l.add(std::make_unique<APF>(juce::ParameterID { ids::choir("dist"), 1 }, "Foule distance", NR(0.0f, 1.0f, 0.01f), 0.35f,
                                 juce::AudioParameterFloatAttributes().withStringFromValueFunction(pct)));
@@ -210,8 +214,9 @@ void KossamProcessor::readParams(EngineParams& p) {
     p.voiceDb = f(ids::voiceLvl);
     p.outDb = f(ids::outLvl);
     p.limiter = b(ids::limiter);
-    p.key = i(ids::key);
+    p.key = i(ids::key) - 1;              // -1: detected from the voice
     p.scale = i(ids::scale);
+    p.correct = b(ids::tune);
     readLfo("m1", p.m1);
     readLfo("m2", p.m2);
     p.am.on = b(ids::mod("am", "on"));
@@ -241,6 +246,7 @@ void KossamProcessor::readParams(EngineParams& p) {
     p.choirChord = (ChoirChord) juce::jlimit(0, (int) ChoirChord::Count - 1, i(ids::choir("chord")));
     p.choirWidth = f(ids::choir("width"));
     p.choirHuman = f(ids::choir("human"));
+    p.choirVariety = f(ids::choir("variety"));
     p.choirDistance = f(ids::choir("dist"));
     p.choirDb = f(ids::choir("lvl"));
     if (p.choirDb <= -59.9f) p.choirOn = false;

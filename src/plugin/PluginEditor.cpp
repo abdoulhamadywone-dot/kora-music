@@ -307,18 +307,24 @@ struct Content::VocPage : public juce::Component, private juce::Timer {
         timbre.setHint(U("Timbre du synthé : 0 % = dents de scie (talkbox classique), 100 % = carré (plus creux)."));
         detune.attach(p.apvts, ids::voc("detune")); detune.setName(U("Désaccord"));
         glide.attach(p.apvts, ids::voc("glide")); glide.setName("Glisse");
+        glide.setHint(U("Glisse : passage d'une note à l'autre quand on joue au clavier MIDI (sur la voix, le synthé suit "
+                        "exactement vos glissés et votre vibrato)."));
         sib.attach(p.apvts, ids::voc("sib")); sib.setName("Consonnes");
         sib.setHint(U("Garde les s, ch, t de la voix pour que les paroles restent claires."));
         level.attach(p.apvts, ids::voc("lvl")); level.setName("Niveau");
         for (auto* c : std::initializer_list<juce::Component*> { &on, &type, &source, &chord, &octave, &key, &scale, &timbre, &detune, &glide, &sib, &level })
             addAndMakeVisible(c);
         source.box.setTooltip(U("Clavier MIDI : jouez les notes sur une piste MIDI dirigée vers Koddé e Kossam (comme le talkbox de "
-                                "California Love). Suit la voix : le synthé joue la note chantée, calée sur la gamme. "
-                                "Accord sur la voix : un accord complet sur la note chantée."));
+                                "California Love). Suit la voix : le synthé joue exactement ce que vous chantez (glissés, vibrato). "
+                                "Accord sur la voix : un accord de la tonalité sur la note chantée."));
+        key.box.setTooltip(U("Auto : Koddé e Kossam trouve la tonalité en écoutant la voix (environ 2 secondes de chant)."));
         startTimerHz(10);
     }
     ~VocPage() override { stopTimer(); }
-    void timerCallback() override { repaint(info.toNearestInt()); }
+    void timerCallback() override {
+        repaint(info.toNearestInt());
+        scale.setAlpha(proc.apvts.getRawParameterValue(ids::key)->load() < 0.5f ? 0.45f : 1.0f);
+    }
     void paint(juce::Graphics& g) override {
         ku::drawScreen(g, info);
         juce::String t;
@@ -378,17 +384,27 @@ struct Content::ChoirPage : public juce::Component, private juce::Timer {
         singers.attach(p.apvts, ids::choir("singers")); singers.setName("Chanteurs");
         width.attach(p.apvts, ids::choir("width")); width.setName("Largeur");
         human.attach(p.apvts, ids::choir("human")); human.setName("Humain");
-        human.setHint(U("Humain : les chanteurs ne sont pas parfaits (justesse, timing, timbres un peu différents)."));
+        human.setHint(U("Humain : chacun chante à sa façon (petits écarts de justesse, vibrato, départs un peu décalés). "
+                        "0 % : un groupe très carré ; 100 % : une vraie foule."));
+        variety.attach(p.apvts, ids::choir("variety")); variety.setName("Timbres");
+        variety.setHint(U("Timbres : à quel point les voix sont différentes (petites et grandes personnes, voix claires ou "
+                          "sombres). Toutes chantent votre mélodie, dans votre tonalité."));
         dist.attach(p.apvts, ids::choir("dist")); dist.setName("Distance");
         dist.setHint(U("Distance : de la chorale juste devant vous (0 %) à la foule d'un stade (100 %)."));
         level.attach(p.apvts, ids::choir("lvl")); level.setName("Niveau");
-        for (auto* c : std::initializer_list<juce::Component*> { &on, &chord, &key, &scale, &singers, &width, &human, &dist, &level })
+        for (auto* c : std::initializer_list<juce::Component*> { &on, &chord, &key, &scale, &singers, &variety, &width, &human, &dist, &level })
             addAndMakeVisible(c);
-        chord.box.setTooltip(U("Selon la gamme : tierce et quinte prises dans la tonalité et la gamme choisies."));
+        singers.setHint(U("Chanteurs : 2 à 4 = doublage, au-delà = chorale puis foule. Chaque chanteur est une voix à part."));
+        chord.box.setTooltip(U("Unisson : tout le monde chante votre mélodie. Selon la gamme : tierce et quinte prises dans la "
+                               "tonalité (reste juste avec la musique). Hommes + femmes : une partie de la foule chante à l'octave."));
+        key.box.setTooltip(U("Auto : Koddé e Kossam trouve la tonalité en écoutant la voix (environ 2 secondes de chant)."));
         startTimerHz(10);
     }
     ~ChoirPage() override { stopTimer(); }
-    void timerCallback() override { repaint(info.toNearestInt().expanded(2)); }
+    void timerCallback() override {
+        repaint(info.toNearestInt().expanded(2));
+        scale.setAlpha(proc.apvts.getRawParameterValue(ids::key)->load() < 0.5f ? 0.45f : 1.0f);
+    }
     void paint(juce::Graphics& g) override {
         // the crowd: a dot per singer, spread by the width, one row per chord note
         ku::drawScreen(g, info);
@@ -436,12 +452,12 @@ struct Content::ChoirPage : public juce::Component, private juce::Timer {
         scale.setBounds(combos.reduced(4, 0));
         r.removeFromTop(10);
         auto k = r;
-        const int kw = k.getWidth() / 4;
-        for (auto* kn : { &singers, &width, &human, &dist }) kn->setBounds(k.removeFromLeft(kw).withSizeKeepingCentre(86, std::min(92, k.getHeight())));
+        const int kw = k.getWidth() / 5;
+        for (auto* kn : { &singers, &variety, &width, &human, &dist }) kn->setBounds(k.removeFromLeft(kw).withSizeKeepingCentre(80, std::min(92, k.getHeight())));
     }
     Toggle on;
     Choice chord, key, scale;
-    Knob singers { Knob::Small }, width { Knob::Small }, human { Knob::Small }, dist { Knob::Small }, level { Knob::Big };
+    Knob singers { Knob::Small }, variety { Knob::Small }, width { Knob::Small }, human { Knob::Small }, dist { Knob::Small }, level { Knob::Big };
     KossamProcessor& proc;
     juce::Rectangle<float> info;
 };
@@ -454,10 +470,11 @@ Content::Content(KossamProcessor& p)
       fine(p.apvts, ids::fine, "FIN", "chip"),
       voiceOn(p.apvts, ids::voiceOn, "Voix", "power"),
       limiter(p.apvts, ids::limiter, "Limiteur", "power"),
+      autotune(p.apvts, ids::tune, "AUTOTUNE", "chip"),
       flatNote(p.apvts, ids::flatNote, "") {
     for (auto* c : std::initializer_list<juce::Component*> { &presetBox, &prevBtn, &nextBtn, &saveBtn, &loadBtn, &updateBtn,
                                                             &pitch, &formant, &mix, &voiceLvl, &outLvl, &flatten, &link, &fine,
-                                                            &voiceOn, &limiter, &flatNote })
+                                                            &voiceOn, &limiter, &autotune, &flatNote })
         addAndMakeVisible(c);
 
     pitch.attach(p.apvts, ids::pitch); pitch.setName("HAUTEUR");
@@ -481,6 +498,9 @@ Content::Content(KossamProcessor& p)
     fine.button.setTooltip(U("Fin : les boutons Hauteur et Formant au cent près (sinon par demi-tons)."));
     voiceOn.button.setTooltip(U("Coupez la voix transformée pour n'entendre que le vocodeur et / ou la foule."));
     flatNote.box.setTooltip(U("Note du Flatten"));
+    autotune.button.setTooltip(U("Autotune : cale la voix et tous les effets sur les notes de la tonalité. "
+                                 "Coupé (par défaut) : rien n'est corrigé, chaque voix garde la justesse naturelle du chanteur. "
+                                 "Laissez-le coupé pour utiliser votre propre autotune (KoraVox, YO WELL...) avant Koddé e Kossam."));
 
     // Lier: moving one big knob moves the other by the same amount (only the knob being dragged leads)
     auto startLink = [this](int lead) {
@@ -859,9 +879,9 @@ void Content::paint(juce::Graphics& g) {
         title(c, 56.0f, "NOTE", 11.0f);
     }
 
-    // note display between the knobs: sung note -> heard note
+    // note display between the knobs: sung note -> heard note, and the key in use
     {
-        auto scr = juce::Rectangle<float>(0, 0, 140, 46).withCentre({ (float) link.getBounds().getCentreX(), (float) benderArea().getBottom() - 66.0f });
+        auto scr = juce::Rectangle<float>(0, 0, 140, 62).withCentre({ (float) link.getBounds().getCentreX(), (float) benderArea().getBottom() - 66.0f });
         ku::drawScreen(g, scr);
         const float sung = proc.engine.sungMidi.load(), out = proc.engine.outMidi.load();
         g.setFont(ku::spaced(8.5f, 0.1f, true));
@@ -869,7 +889,19 @@ void Content::paint(juce::Graphics& g) {
         g.drawText(U("CHANTÉ   ·   ENTENDU"), scr.withHeight(16).translated(0, 3), juce::Justification::centred);
         g.setFont(ku::font(16.0f, true));
         g.setColour(colours::cream);
-        g.drawText(noteLabel(sung) + U("  →  ") + noteLabel(out), scr.withTrimmedTop(16), juce::Justification::centred);
+        g.drawText(noteLabel(sung) + U("  →  ") + noteLabel(out), scr.withTrimmedTop(15).withHeight(24), juce::Justification::centred);
+        const int key = proc.engine.keyInUse.load();
+        juce::String k;
+        if (key < 0) k = U("Tonalité : à l'écoute...");
+        else {
+            static const char* scales[] = { "majeur", "mineur", "min. harm.", "min. mél.", "dorien", "phrygien", "lydien", "mixolydien",
+                                            "locrien", "penta maj.", "penta min.", "blues", "chromatique" };
+            const int sc = juce::jlimit(0, 12, proc.engine.scaleInUse.load());
+            k = juce::String(koravox::noteNameFr(key)) + " " + U(scales[sc]) + (proc.engine.keyDetected.load() ? U(" (auto)") : juce::String());
+        }
+        g.setFont(ku::font(10.5f));
+        g.setColour(colours::accent);
+        g.drawText(k, scr.withTrimmedTop(40).withTrimmedBottom(4), juce::Justification::centred, true);
     }
 
     // ---- tabs plate
@@ -928,8 +960,9 @@ void Content::resized() {
     auto b = benderArea();
     const int midY = b.getY() + 136;
     // Flatten on the left, in its small gold socket
-    flatten.setBounds(b.getX() + 22, b.getY() + 22, 110, 28);
-    flatNote.setBounds(b.getX() + 30, midY - 14, 92, 40);
+    flatten.setBounds(b.getX() + 22, b.getY() + 18, 110, 28);
+    autotune.setBounds(b.getX() + 22, b.getY() + 52, 110, 28);
+    flatNote.setBounds(b.getX() + 30, b.getY() + 146, 92, 40);
     // the two big knobs
     pitch.setBounds(b.getX() + 300 - 105, midY - 104, 210, 226);
     formant.setBounds(b.getX() + 640 - 105, midY - 104, 210, 226);

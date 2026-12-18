@@ -75,20 +75,21 @@ static void writeWav(const std::string& path, const std::vector<float>& l, const
 }
 
 // ---------------------------------------------------------------- a synthetic singer
-static std::vector<float> singer(double seconds, unsigned seed) {
+static std::vector<float> singer(double seconds, unsigned seed, std::vector<float> notes = { 57, 59, 60, 62, 60, 59, 57, 55 },
+                                 float offset = 0.0f) {
     std::mt19937 rng(seed);
     std::normal_distribution<float> nd(0, 1);
     const size_t n = (size_t) (seconds * sr);
     std::vector<float> x(n, 0.0f);
-    const float notes[] = { 57, 59, 60, 62, 60, 59, 57, 55 };
+    const int count = (int) notes.size();
     double ph = 0;
     float fz[3][2] = {};
     for (size_t i = 0; i < n; ++i) {
         const double t = (double) i / sr;
-        const int ni = (int) (t / 0.75) % 8;
+        const int ni = (int) (t / 0.75) % count;
         const double inNote = std::fmod(t, 0.75);
         const bool gap = inNote > 0.68;
-        const double midi = notes[ni] + 0.25 * std::sin(2 * 3.14159 * 5.3 * t) * std::min(1.0, inNote / 0.3);
+        const double midi = notes[(size_t) ni] + offset + 0.25 * std::sin(2 * 3.14159 * 5.3 * t) * std::min(1.0, inNote / 0.3);
         const double f0 = 440.0 * std::pow(2.0, (midi - 69) / 12.0);
         ph += f0 / sr; if (ph >= 1) ph -= 1;
         double g = 0;
@@ -340,8 +341,60 @@ static void suite(const std::string& name, const std::vector<float>& voice, cons
         CHECK(finite(o) && rmsDb(mono(o)) > rmsDb(voice) - 12.0f, "Talkbox on the voice, major chord: plays (%.1f dB)", rmsDb(mono(o)) - rmsDb(voice));
         save("talkbox_chord", o);
     }
+    std::printf("[accord avec la voix]\n");
+    {
+        // no autotune: the talkbox plays exactly what is sung (slides, vibrato, own intonation)
+        EngineParams p; p.voiceOn = false; p.vocOn = true; p.vocSource = VocSource::Voice;
+        Out o = run(voice, p);
+        const auto t = track(mono(o));
+        const float f = fracWithin(t, tIn, 0.0f, 0.3f);
+        CHECK(finite(o) && f > 0.8f, "Talkbox following the voice, no autotune: on the sung pitch (%.0f %% of the frames within 30 cents)", 100 * f);
+        save("talkbox_follow", o);
+        // the bent voice, autotune off: the singer's intonation is kept exactly (pitch +12)
+        EngineParams q; q.pitch = 12;
+        const auto t2 = track(mono(run(voice, q)));
+        const float f2 = fracWithin(t2, tIn, 12.0f, 0.2f);
+        CHECK(f2 > 0.85f, "Autotune off: nothing is corrected (%.0f %% of the frames within 20 cents of the sung pitch + 12)", 100 * f2);
+        // autotune on: the notes land on the key's notes
+        EngineParams a; a.correct = true;
+        Out oa = run(voice, a);
+        const auto ta = track(mono(oa));
+        auto onNotes = [](const std::vector<float>& tr) {
+            int n = 0, on = 0;
+            for (size_t i = 60; i < tr.size(); ++i) if (tr[i] > 0) { ++n; if (std::fabs(tr[i] - std::round(tr[i])) < 0.15f) ++on; }
+            return n ? (float) on / (float) n : 0.0f;
+        };
+        const float fa = onNotes(ta), f0 = onNotes(tIn);
+        CHECK(fa > 0.7f && fa > f0 + 0.2f, "Autotune on: the voice sits on the notes (%.0f %% of the frames within 15 cents of a note, %.0f %% as sung)", 100 * fa, 100 * f0);
+        save("autotune", oa);
+    }
     std::printf("[foule]\n");
     {
+        // doubling: two singers, each its own voice (timbre, place) on the same melody
+        EngineParams d; d.choirOn = true; d.choirSingers = 2; d.voiceOn = false; d.choirWidth = 1.0f; d.choirDistance = 0.0f;
+        Out od = run(voice, d);
+        const float cL = centroid(od.l), cR = centroid(od.r);
+        const auto tl = track(od.l), tr = track(od.r);
+        const float fl = fracWithin(tl, tIn, 0.0f, 0.4f), fr = fracWithin(tr, tIn, 0.0f, 0.4f);
+        CHECK(finite(od) && std::fabs(cL - cR) / std::max(cL, cR) > 0.08f, "Doubling, 2 singers: two different timbres (centroid %.0f / %.0f Hz)", cL, cR);
+        CHECK(fl > 0.75f && fr > 0.75f, "  both sing the melody (%.0f %% / %.0f %% of the frames within 40 cents)", 100 * fl, 100 * fr);
+        save("doublage", od);
+        // a crowd in unison: many voices, following the melody, not an echo of the voice
+        EngineParams u; u.choirOn = true; u.choirSingers = 24; u.voiceOn = false;
+        Out ou = run(voice, u);
+        const auto tu = track(mono(ou));
+        const float fu = fracWithin(tu, tIn, 0.0f, 0.4f);
+        CHECK(finite(ou) && fu > 0.6f, "24 singers in unison: the crowd sings the melody (%.0f %% of the frames within 40 cents)", 100 * fu);
+        // an echo is the voice itself, later: look for the voice in the crowd at every delay up to 60 ms
+        double best = 0;
+        const auto mu = mono(ou);
+        for (int lag = 0; lag < (int) (0.06 * sr); lag += 4) {
+            double xy = 0, xx = 0, yy = 0;
+            for (size_t i = 4800; i + (size_t) lag < voice.size(); i += 2) { const double a = voice[i], b = mu[i + (size_t) lag]; xy += a * b; xx += a * a; yy += b * b; }
+            best = std::max(best, std::fabs(xy) / std::sqrt(xx * yy + 1e-20));
+        }
+        CHECK(best < 0.45, "  no echo: the crowd is not the voice repeated (best match %.2f)", best);
+        save("crowd_unison24", ou);
         EngineParams p; p.choirOn = true; p.choirChord = ChoirChord::Major; p.choirSingers = 32; p.voiceOn = false;
         Out o = run(voice, p);
         double lr = 0, ll = 0, rr = 0;
@@ -371,6 +424,28 @@ int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     const std::string outDir = argc > 1 ? argv[1] : "";
     suite("synth", singer(9.0, 7), outDir);
+    std::printf("\n[tonalité]\n");
+    {
+        struct K { const char* name; std::vector<float> notes; int key; bool minor; };
+        const K ks[] = { { "Mi majeur", { 64, 66, 68, 69, 71, 68, 64, 71, 73, 71, 68, 66, 64 }, 4, false },
+                         { "Ré mineur", { 62, 64, 65, 67, 69, 65, 62, 70, 69, 67, 65, 64, 62 }, 2, true },
+                         { "Sol majeur", { 55, 59, 62, 59, 57, 55, 54, 55, 62, 60, 59, 57, 55 }, 7, false } };
+        for (const auto& k : ks) {
+            const auto v = singer(10.0, 3, k.notes);
+            Engine e; e.prepare(sr, 512);
+            EngineParams p;
+            std::vector<float> l(512), r(512);
+            for (size_t pos = 0; pos + 512 <= v.size(); pos += 512) {
+                const float* ins[1] = { v.data() + pos };
+                float* outs[2] = { l.data(), r.data() };
+                e.process(ins, 1, outs, 2, 512, p, nullptr, 0);
+            }
+            const int key = e.keyInUse.load(), sc = e.scaleInUse.load();
+            const bool minor = sc == (int) koravox::Scale::NaturalMinor;
+            CHECK(key == k.key && minor == k.minor && e.keyDetected.load(), "a melody in %s: key detected %s %s", k.name,
+                  key >= 0 ? koravox::noteNameFr(key) : "?", minor ? "mineur" : "majeur");
+        }
+    }
     if (argc > 2) {
         int rate = 0;
         auto v = readWav(argv[2], rate);

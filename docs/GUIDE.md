@@ -17,11 +17,19 @@ FORMANT   change le timbre : vers le bas une voix plus grosse, vers le haut une
 LIER      Hauteur et Formant bougent ensemble.
 FIN       les deux boutons au cent près (sinon par demi-tons).
 FLATTEN   toute la voix sur une seule note (NOTE) : l'effet robot.
+AUTOTUNE  coupé (par défaut) : rien n'est corrigé, chaque voix garde la justesse
+          naturelle du chanteur. Laissez-le coupé si vous utilisez déjà votre
+          autotune (KoraVox, YO WELL...) : placez-le AVANT Koddé e Kossam dans
+          les inserts. Allumé : la voix et tous les effets se calent sur les
+          notes de la tonalité.
 MIX       0 % = voix d'origine, 100 % = voix transformée.
 Voix / Niveau voix   coupez la voix transformée pour n'entendre que le vocodeur
           ou la foule.
 Sortie, Limiteur     le niveau final, protégé contre la saturation.
-L'écran CHANTÉ · ENTENDU montre la note chantée et la note qui sort.
+L'écran CHANTÉ · ENTENDU montre la note chantée, la note qui sort, et la
+tonalité utilisée ("(auto)" = trouvée en écoutant la voix).
+Astuce : pour changer l'apparence de la voix sans sortir de la tonalité du
+morceau, gardez HAUTEUR à 0 ou à ±12 (l'octave) et jouez avec FORMANT.
 Double-clic sur un bouton : valeur par défaut.
 
 3. Les onglets
@@ -43,15 +51,25 @@ VOCODEUR  le talkbox de "California Love" (Talkbox) ou le vocodeur robot
             Clavier MIDI : créez une piste MIDI dont la sortie est
               "Kodde e Kossam" ; jouez la mélodie au clavier, chantez ou
               parlez les paroles sur la piste de voix.
-            Suit la voix : le synthé joue la note chantée, calée sur la
-              tonalité et la gamme.
-            Accord sur la voix : un accord complet sur la note chantée.
+            Suit la voix : le synthé joue exactement ce que vous chantez
+              (glissés, vibrato).
+            Accord sur la voix : un accord de la tonalité sur la note chantée.
           TIMBRE (dents de scie → carré), DÉSACCORD, GLISSE (legato),
           CONSONNES (garde les s, ch, t pour que les paroles restent claires).
-FOULE     la voix devient une foule qui chante : CHANTEURS (4 à 32),
-          ACCORD (unisson, octaves, quinte, majeur, mineur, selon la gamme,
-          sus4, 7e), LARGEUR, HUMAIN, DISTANCE (de la chorale au stade).
-          Pour un accord juste, réglez TONALITÉ et GAMME sur celles du morceau.
+FOULE     la voix devient un doublage, une chorale ou une foule. Chaque
+          chanteur est une voix à part (son timbre, sa justesse, son
+          vibrato, son départ, sa place) et chante VOTRE mélodie.
+          CHANTEURS : 2 à 4 = doublage, au-delà = chorale puis foule.
+          ACCORD : Unisson (tous votre mélodie), Unisson hommes + femmes
+          (une partie à l'octave), Selon la gamme (tierce et quinte de la
+          tonalité : reste juste avec la musique), Octaves, Quinte...
+          (Majeur, Mineur, Sus4, 7e sont en parallèle : pour l'effet).
+          TIMBRES : à quel point les voix sont différentes.
+          LARGEUR, HUMAIN (justesse, vibrato, timing), DISTANCE (de la
+          chorale proche au stade).
+TONALITÉ  Auto (par défaut) : trouvée en écoutant la voix (environ 2 s de
+          chant). Si la musique est dans une autre tonalité que celle
+          trouvée, choisissez-la à la main.
 
 4. Presets
 ----------

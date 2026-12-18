@@ -17,6 +17,9 @@ Reaper, Logic...
   vers le haut, voix plus petite.
 - **LIER** : Hauteur et Formant bougent ensemble (en gardant leur écart).
 - **Flatten** : toute la voix sur une seule note (effet robot) ; la hauteur et les modulateurs s'ajoutent à cette note.
+- **AUTOTUNE** (coupé par défaut) : coupé, rien n'est corrigé et chaque voix garde la justesse du chanteur (pour
+  utiliser votre propre autotune avant Koddé e Kossam) ; allumé, tout se cale sur les notes de la tonalité.
+- **Tonalité Auto** : trouvée en écoutant la voix, affichée sous les notes ; ou choisie à la main.
 - **Mix** de la voix d'origine à la voix transformée, **Niveau voix**, **Sortie** et **Limiteur**.
 - Écran **Chanté → Entendu** : la note chantée et la note entendue, en direct.
 
@@ -32,17 +35,21 @@ Reaper, Logic...
 ### Vocodeur / Talkbox
 - **Talkbox** (le son de *California Love*) : un synthé passe par la « bouche » de la voix (analyse LPC d'ordre 28).
 - **Vocodeur à bandes** (28 bandes) pour le son robot classique.
-- Notes : **clavier MIDI** (piste MIDI vers le plugin), **suit la voix** (calé sur la gamme) ou **accord sur la voix**.
+- Notes : **clavier MIDI** (piste MIDI vers le plugin), **suit la voix** (exactement : glissés, vibrato) ou **accord
+  sur la voix** (accord de la tonalité).
 - Accord, octave, timbre (dents de scie → carré), désaccord, glisse (legato), consonnes (garde les s, ch, t).
 
-### Foule
-- De **4 à 32 chanteurs** autour de vous, à l'unisson, à l'octave, en quinte, en accord majeur, mineur, sus4, 7e,
-  ou **selon la gamme** (tierce et quinte prises dans la tonalité).
-- Largeur stéréo, **Humain** (justesse, timing et timbres un peu différents), **Distance** (de la chorale proche au
-  stade). L'écran montre les chanteurs et les notes chantées.
+### Foule et doublage
+- De **2 à 32 chanteurs** : 2 à 4 pour un **doublage**, puis chorale, puis foule de stade.
+- **Chaque chanteur est une voix à part** : son timbre (petite ou grande personne, voix claire ou sombre), sa justesse,
+  son vibrato, son départ un peu décalé, sa place dans la stéréo. Tous chantent votre mélodie, avec vos glissés.
+- Accords : unisson, **unisson hommes + femmes**, octaves, quinte, **selon la gamme** (tierce et quinte de la
+  tonalité), majeur, mineur, sus4, 7e (ces derniers en parallèle, pour l'effet).
+- **Timbres** (voix plus ou moins différentes), **Largeur**, **Humain** (justesse, vibrato, timing), **Distance**
+  (de la chorale proche au stade). L'écran montre les chanteurs et les notes chantées.
 
 ### Le reste
-- 29 presets d'usine (Voix, Robot, Mouvement, Vocodeur, Foule) + vos presets (`.kkpreset`, dans
+- Presets d'usine (Voix, Doublage, Robot, Mouvement, Vocodeur, Foule) + vos presets (`.kkpreset`, dans
   *Documents/Kodde e Kossam/Presets*).
 - Fenêtre redimensionnable (50 à 160 %), taille gardée avec le projet.
 - Latence fixe d'environ 56 ms, compensée par le logiciel.

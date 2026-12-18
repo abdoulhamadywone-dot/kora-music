@@ -18,7 +18,8 @@ inline const char* voiceOn = "voiceOn";
 inline const char* voiceLvl = "voiceLvl";
 inline const char* outLvl = "outLvl";
 inline const char* limiter = "limiter";
-inline const char* key = "key";
+inline const char* key = "key";          // 0 = Auto (detected from the voice), 1..12 = Do..Si
+inline const char* tune = "tune";        // Autotune (off by default: nothing is corrected)
 inline const char* scale = "scale";
 // modulators: "m1_<what>", "m2_<what>", "am_<what>", "pt_<what>"
 inline juce::String mod(const char* m, const char* what) { return juce::String(m) + "_" + what; }

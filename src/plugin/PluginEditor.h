@@ -116,7 +116,7 @@ private:
     // bender
     Knob pitch { Knob::Big }, formant { Knob::Big }, mix { Knob::Big };
     Knob voiceLvl { Knob::Small }, outLvl { Knob::Small };
-    Toggle flatten, link, fine, voiceOn, limiter;
+    Toggle flatten, link, fine, voiceOn, limiter, autotune;
     Choice flatNote;
     float linkStartPitch = 0, linkStartFormant = 0;
     int linkLead = 0;            // 1: Hauteur is dragged, 2: Formant is dragged
