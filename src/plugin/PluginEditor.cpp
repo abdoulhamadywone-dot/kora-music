@@ -655,7 +655,7 @@ void Content::paintMeter(juce::Graphics& g) {
     g.setGradientFill(lamp);
     g.fillRect(face);
     const juce::Point<float> pivot(face.getCentreX(), face.getBottom() + 18.0f);
-    const float R = 76.0f;
+    const float R = 67.0f;
     const juce::Colour black(0xff2a2118), red(0xffb3261e);
     auto angle = [](float v) { return -0.84f + 1.68f * juce::jlimit(0.0f, 1.0f, std::pow(10.0f, juce::jlimit(-40.0f, 3.5f, v) / 20.0f) / 1.4125f); };
     juce::Path arc; arc.addCentredArc(pivot.x, pivot.y, R, R, 0.0f, -0.84f, 0.84f, true);
