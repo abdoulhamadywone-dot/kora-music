@@ -81,7 +81,7 @@ Téléchargez l'installeur dans les [Releases](https://github.com/abdoulhamadywo
 Comme KoraVox, l'installeur Windows installe le plugin en 32 **et** 64 bits au format VST3 « fichier unique »
 (`DiagnosticDenoise.vst3`), reconnu par toutes les versions de Cubase, Cubase 5 compris.
 
-Dans Cubase, le plugin est un effet d'insert : catégorie **Restoration**, fabricant *KoraVox Audio* (ou tapez
+Dans Cubase, le plugin est un effet d'insert : catégorie **Restoration**, fabricant *Diagnostic Music* (ou tapez
 « Denoise » dans la recherche des Cubase récents). Mode d'emploi complet : [docs/GUIDE.md](docs/GUIDE.md).
 
 ## Mises à jour

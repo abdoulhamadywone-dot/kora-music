@@ -66,7 +66,7 @@ int main(int argc, char** argv) {
     std::printf("  plugin: %s by %s, category %s, version %s\n", desc.name.toRawUTF8(),
                 desc.manufacturerName.toRawUTF8(), desc.category.toRawUTF8(), desc.version.toRawUTF8());
     check(desc.name == "Diagnostic Musique Denoise", "plugin name");
-    check(desc.manufacturerName == "KoraVox Audio", "vendor name");
+    check(desc.manufacturerName == "Diagnostic Music", "vendor name");
     check(! desc.isInstrument, "registered as an effect (insert), not an instrument");
 
     constexpr double sr = 48000.0;

@@ -1,5 +1,6 @@
 # Diagnostic Musique Denoise 1.2.2
 
+- **Un seul fabricant** : l'effet se range maintenant sous « Diagnostic Music » dans votre logiciel, avec tous les autres. Vos projets s'ouvrent comme avant.
 - **Bulles d'aide** : la dernière ligne n'est plus coupée.
 
 ### Version 1.2.1

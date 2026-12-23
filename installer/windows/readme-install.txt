@@ -11,7 +11,7 @@ Après l'installation, dans Cubase :
   1. Si Cubase était ouvert pendant l'installation, fermez-le et relancez-le.
   2. Sur votre piste de voix (piste audio), ouvrez un emplacement d'insert.
      Diagnostic Musique Denoise se trouve dans la catégorie "Restoration"
-     (fabricant "KoraVox Audio"). Dans les Cubase récents, vous pouvez aussi
+     (fabricant "Diagnostic Music"). Dans les Cubase récents, vous pouvez aussi
      taper "Denoise" dans le champ de recherche.
   3. Lancez la lecture, cliquez sur ANALYSER, laissez jouer au moins
      10 secondes, puis cliquez sur TERMINER L'ANALYSE. Le plugin coche ce qu'il

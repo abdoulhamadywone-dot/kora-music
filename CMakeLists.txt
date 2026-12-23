@@ -95,7 +95,7 @@ if (DMD_BUILD_PLUGIN)
 
     juce_add_plugin(DiagnosticDenoise
         PRODUCT_NAME "Diagnostic Musique Denoise"
-        COMPANY_NAME "KoraVox Audio"
+        COMPANY_NAME "Diagnostic Music"
         COMPANY_WEBSITE "https://github.com"
         BUNDLE_ID "com.koravox.diagnosticdenoise"
         PLUGIN_MANUFACTURER_CODE Krvx
