@@ -1,6 +1,7 @@
 // Diagnostic Musique Tempo — plug-in processor
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "HostSafe.h"
 
 #ifndef TEMPO_VERSION
 #define TEMPO_VERSION "0.0.0"
@@ -211,4 +212,7 @@ void TempoProcessor::setStateInformation(const void* data, int sizeInBytes) {
 
 juce::AudioProcessorEditor* TempoProcessor::createEditor() { return new TempoEditor(*this); }
 
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new TempoProcessor(); }
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
+    dm::keepModuleLoaded();         // see HostSafe.h
+    return new TempoProcessor();
+}
