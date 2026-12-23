@@ -1,6 +1,7 @@
 // Diagnostic Musique Deesser — plug-in processor
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "HostSafe.h"
 
 #ifndef DEESSER_VERSION
 #define DEESSER_VERSION "0.0.0"
@@ -96,4 +97,7 @@ void DeesserProcessor::setStateInformation(const void* data, int sizeInBytes) {
 
 juce::AudioProcessorEditor* DeesserProcessor::createEditor() { return new DeesserEditor(*this); }
 
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new DeesserProcessor(); }
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
+    dm::keepModuleLoaded();         // see HostSafe.h
+    return new DeesserProcessor();
+}
