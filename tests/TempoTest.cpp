@@ -17,6 +17,7 @@ using namespace tempo;
 static int failures = 0;
 #define CHECK(cond, ...) do { bool ok_ = (cond); std::printf("  %s ", ok_ ? "ok:  " : "FAIL:"); std::printf(__VA_ARGS__); std::printf("\n"); if (!ok_) ++failures; } while (0)
 
+static constexpr double kPiD = 3.14159265358979323846;   // (kPiD is not standard: MSVC has none)
 static const char* kNames[] = { "Do", "Do#", "Ré", "Mib", "Mi", "Fa", "Fa#", "Sol", "Lab", "La", "Sib", "Si" };
 
 static void writeWav(const std::string& path, const std::vector<float>& x, double sr) {
@@ -52,14 +53,14 @@ static std::vector<float> render(const Song& s, double sr, double seconds, unsig
         const size_t a = (size_t) (t0 * sr), b = std::min(n, (size_t) ((t0 + dur) * sr));
         for (size_t i = a; i < b; ++i) x[i] += gen((double) (i - a) / sr);
     };
-    auto kick = [&](double t, float v) { double ph = 0; add(t, 0.35, [&, v](double tt) { const double f = 45 + 90 * std::exp(-tt * 30); ph += f / sr; return v * 0.9f * (float) (std::sin(2 * M_PI * ph) * std::exp(-tt * 9)); }); };
-    auto snare = [&](double t, float v) { add(t, 0.22, [&, v](double tt) { return v * (float) ((0.35 * nd(rng) + 0.3 * std::sin(2 * M_PI * 190 * tt)) * std::exp(-tt * 18)); }); };
+    auto kick = [&](double t, float v) { double ph = 0; add(t, 0.35, [&, v](double tt) { const double f = 45 + 90 * std::exp(-tt * 30); ph += f / sr; return v * 0.9f * (float) (std::sin(2 * kPiD * ph) * std::exp(-tt * 9)); }); };
+    auto snare = [&](double t, float v) { add(t, 0.22, [&, v](double tt) { return v * (float) ((0.35 * nd(rng) + 0.3 * std::sin(2 * kPiD * 190 * tt)) * std::exp(-tt * 18)); }); };
     auto hat = [&](double t, float v) { float hp = 0, prev = 0; add(t, 0.05, [&, v](double tt) { const float w = nd(rng); hp = 0.9f * (hp + w - prev); prev = w; return v * 0.12f * hp * (float) std::exp(-tt * 70); }); };
     auto tone = [&](double t, double dur, double midi, float v, float bright) {
         const double f = 440.0 * std::pow(2.0, (midi - 69) / 12.0);
         add(t, dur, [=](double tt) {
             double g = 0;
-            for (int h = 1; h <= 12 && h * f < 0.45 * sr; ++h) g += std::sin(2 * M_PI * h * f * tt) / h * std::pow(bright, h - 1);
+            for (int h = 1; h <= 12 && h * f < 0.45 * sr; ++h) g += std::sin(2 * kPiD * h * f * tt) / h * std::pow(bright, h - 1);
             const double env = std::min(1.0, tt / 0.01) * std::min(1.0, (dur - tt) / 0.03);
             return v * (float) (g * env);
         });
