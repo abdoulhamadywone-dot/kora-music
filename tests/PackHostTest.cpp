@@ -40,7 +40,7 @@ int main(int argc, char** argv) {
     for (int i = 2; i < argc; ++i) {
         juce::OwnedArray<juce::PluginDescription> t;
         format.findAllTypesForFile(t, juce::String::fromUTF8(argv[i]));
-        check(t.size() == 1 && t[0]->manufacturerName == "Diagnostic Music", t.isEmpty() ? juce::String("nothing in ") + argv[i] : t[0]->name + " " + t[0]->version + " (" + t[0]->category + ", " + t[0]->manufacturerName + ")");
+        check(t.size() == 1 && t[0]->manufacturerName == "Diagnostic Music", t.isEmpty() ? juce::String("nothing in ") + juce::String::fromUTF8(argv[i]) : t[0]->name + " " + t[0]->version + " (" + t[0]->category + ", " + t[0]->manufacturerName + ")");
         if (t.size() == 1) { slots.emplace_back(); slots.back().desc = *t[0]; }
     }
     check((int) slots.size() == juce::String(argv[1]).getIntValue(), juce::String((int) slots.size()) + " effects");
