@@ -1,0 +1,15 @@
+{
+  "version": "1.0.0",
+  "effects": [
+    {"id":"potal","name":"Potal","what":"Compresseur, micros de studio, adoucisseur","repo":"kora-music","tag":"compresseur-v2.0.1","vst3":"DiagnosticCompresseur.vst3","exe":"Potal.exe","appid":"2CD79D7D-A3B4-4384-989F-FC61E5E6C715"},
+    {"id":"laabal","name":"Laabal","what":"Égaliseur","repo":"kora-music","tag":"eq-v2.0.0","vst3":"DiagnosticEQ.vst3","exe":"Laabal.exe","appid":"C4D018CD-7339-486C-B3A2-575C82C06879"},
+    {"id":"cellal","name":"CELLAL","what":"Égaliseur intelligent avec assistant","repo":"cellal","tag":"v1.0.4","vst3":"CELLAL.vst3","exe":"CELLAL.exe","appid":"C3E1A2D7-5B44-4F0E-8E2B-43454C4C414C","data":"Diagnostic Music\\CELLAL\\i18n"},
+    {"id":"denoise","name":"Denoise","what":"Enlève le souffle, les bruits et l'écho","repo":"kora-music","tag":"denoise-v1.2.2","vst3":"DiagnosticDenoise.vst3","exe":"Diagnostic Musique Denoise.exe","appid":"C881ED89-3B54-4301-82EC-1B8E441B8A78"},
+    {"id":"deesser","name":"Deesser","what":"Calme les sifflantes et les aigus durs","repo":"kora-music","tag":"deesser-v1.0.2","vst3":"DiagnosticDeesser.vst3","exe":"Diagnostic Musique Deesser.exe","appid":"11353657-2E2B-4BCE-ADE5-03FDB8C57423"},
+    {"id":"koravox","name":"KoraVox","what":"Autotune, harmonies, doublages et chœurs","repo":"kora-music","tag":"v2.0.3","vst3":"KoraVox.vst3","exe":"KoraVox Harmonizer.exe","appid":"6B1E2C0A-7A51-4C7E-9E4B-4B6F7261566F"},
+    {"id":"yowell","name":"YO WELL","what":"Studio vocal complet avec autotune","repo":"Yowell-tune","tag":"v1.3.3","vst3":"YO WELL.vst3","exe":"YO WELL.exe","appid":"7F3B2C61-4A8E-4D2B-9C55-59574C4C3131","data":"Yo Well Audio\\YO WELL\\assets\\i18n"},
+    {"id":"kossam","name":"Koddé e Kossam","what":"Métamorphose la voix, talkbox, foule","repo":"kora-music","tag":"kossam-v1.1.2","vst3":"KoddeEKossam.vst3","exe":"Kodde e Kossam.exe","appid":"CCAEB8BB-84E0-4B7E-9BC6-DAF4C3295F08"},
+    {"id":"tempo","name":"Tempo","what":"Trouve le BPM et la tonalité","repo":"kora-music","tag":"tempo-v1.0.2","vst3":"DiagnosticTempo.vst3","exe":"Diagnostic Musique Tempo.exe","appid":"3BCA82F0-E6BB-4739-B359-588B2064FA68"},
+    {"id":"mbaawka","name":"MBAAWKA","what":"Suite de mastering","repo":"mbaawka","tag":"v1.1.4","vst3":"MBAAWKA.vst3","exe":"MBAAWKA.exe","appid":"D1EC23D2-04B3-4BD3-8C91-D8C9FB685351","data":"Diagnostic Music\\MBAAWKA\\i18n"}
+  ]
+}

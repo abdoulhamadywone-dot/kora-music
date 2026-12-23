@@ -1,0 +1,101 @@
+# Pack Diagnostic Music: one Windows installer with every effect. Tag "pack-v<version>", never "latest".
+name: Pack Diagnostic Music
+on:
+  push:
+    branches: [ diagnostic-music-pack ]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: pack
+  cancel-in-progress: true
+jobs:
+  pack:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Version
+        id: ver
+        shell: bash
+        run: echo "version=$(python -c "import json;print(json.load(open('pack.json',encoding='utf-8'))['version'])")" >> "$GITHUB_OUTPUT"
+      - name: Install each published effect and collect its files
+        run: python tools/pack.py collect
+      - name: Each effect is there, with its own entry
+        run: python tools/pack.py state separate
+      - name: Make the pack
+        shell: pwsh
+        run: |
+          python tools/pack.py iss
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc /Qp /DAppVersion=${{ steps.ver.outputs.version }} installer\pack.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem dist | ForEach-Object { "$($_.Name) $([math]::Round($_.Length/1MB,1)) MB" }
+      - name: Install it over the separate effects
+        shell: pwsh
+        run: |
+          $s = (Get-ChildItem dist\*.exe).FullName
+          $p = Start-Process $s -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=pack.log' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { Get-Content pack.log -Tail 60; exit 1 }
+          python tools/pack.py state pack
+          if ($LASTEXITCODE -ne 0) { Get-Content pack.log -Tail 120; exit 1 }
+      - name: Host that loads everything, 32 and 64 bits
+        shell: pwsh
+        run: |
+          foreach ($a in "Win32","x64") {
+            cmake -S . -B build\$a -A $a; if ($LASTEXITCODE -ne 0) { exit 1 }
+            cmake --build build\$a --config Release --parallel; if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+      - name: All the effects together, 32 bits (Cubase 5)
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          $t = (Get-ChildItem -Recurse build\Win32 -Filter packtest.exe | Select-Object -First 1).FullName
+          $n = (Get-ChildItem stage\x86).Name | ForEach-Object { "C:\Program Files (x86)\Common Files\VST3\$_" }
+          & $t 10 $n; if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: All the effects together, 64 bits
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          $t = (Get-ChildItem -Recurse build\x64 -Filter packtest.exe | Select-Object -First 1).FullName
+          $n = (Get-ChildItem stage\x64).Name | ForEach-Object { "C:\Program Files\Common Files\VST3\$_" }
+          & $t 10 $n; if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: pluginval, each effect
+        timeout-minutes: 30
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pv.zip; Expand-Archive pv.zip pv
+          $bad = 0
+          foreach ($f in (Get-ChildItem stage\x64).Name) {
+            $p = Start-Process pv\pluginval.exe -ArgumentList '--strictness-level','5','--validate-in-process','--timeout-ms','300000','--validate',"`"C:\Program Files\Common Files\VST3\$f`"" -PassThru -Wait -NoNewWindow -RedirectStandardOutput pv.txt
+            Write-Host "$f : pluginval $($p.ExitCode)"
+            if ($p.ExitCode -ne 0) { $bad++; Get-Content pv.txt -Tail 25 }
+          }
+          if ($bad) { exit 1 }
+      - name: Install again, then remove
+        shell: pwsh
+        run: |
+          $s = (Get-ChildItem dist\*.exe).FullName
+          Start-Process $s -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          python tools/pack.py state pack; if ($LASTEXITCODE -ne 0) { exit 1 }
+          Start-Process "C:\Program Files\Diagnostic Music\Pack\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          Start-Sleep 5
+          python tools/pack.py state none; if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pack
+          path: dist/*.exe
+      - uses: softprops/action-gh-release@v2
+        if: github.event_name == 'push'
+        with:
+          tag_name: pack-v${{ steps.ver.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: Pack Diagnostic Music ${{ steps.ver.outputs.version }}
+          make_latest: 'false'
+          files: dist/*.exe
+          fail_on_unmatched_files: true
+          body_path: RELEASE_NOTES.md
