@@ -1,8 +1,9 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(KoraVox VERSION 2.0.1 LANGUAGES C CXX)
+# Diagnostic Musique Compresseur - compressor with a built-in softener
+project(DiagnosticMusiqueCompresseur VERSION 1.0.0 LANGUAGES C CXX)
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 if (NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -17,37 +18,35 @@ if (MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
-option(KORAVOX_BUILD_PLUGIN "Build the JUCE plugin" ON)
-option(KORAVOX_BUILD_TESTS "Build the offline DSP tests" ON)
-option(KORAVOX_BUILD_HOSTTEST "Build the VST3 host smoke test (loads the built plugin like a DAW)" OFF)
+option(COMPR_BUILD_PLUGIN "Build the JUCE plugin" ON)
+option(COMPR_BUILD_TESTS "Build the offline DSP tests" ON)
+option(COMPR_BUILD_HOSTTEST "Build the VST3 host test and the interface test" OFF)
 
 # ------------------------------------------------------------------ DSP core (pure C++)
-add_library(koravox_dsp STATIC src/dsp/Engine.cpp)
-target_include_directories(koravox_dsp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp)
+add_library(compresseur_dsp STATIC src/dsp/Deesser.cpp src/dsp/Comp.cpp)
+target_include_directories(compresseur_dsp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp)
 if (MSVC)
-    target_compile_options(koravox_dsp PRIVATE /O2 /fp:precise)
+    target_compile_options(compresseur_dsp PRIVATE /O2 /fp:precise /utf-8)
 else()
-    target_compile_options(koravox_dsp PRIVATE -O3)
+    target_compile_options(compresseur_dsp PRIVATE -O3)
 endif()
 
-if (KORAVOX_BUILD_TESTS)
-    add_executable(koravox_tests tests/EngineTest.cpp)
+if (COMPR_BUILD_TESTS)
+    # compresseur_tests [output folder] [voice.wav]: the DSP checks, on a synthetic singer with hisses and,
+    # if given, on a real recording
+    add_executable(compresseur_tests tests/CompTest.cpp)
     enable_testing()
-    add_test(NAME koravox_dsp_tests COMMAND koravox_tests ${CMAKE_BINARY_DIR})
-    target_link_libraries(koravox_tests PRIVATE koravox_dsp)
-    if (NOT MSVC)
-        target_compile_options(koravox_tests PRIVATE -O2)
+    add_test(NAME compresseur_dsp_tests COMMAND compresseur_tests ${CMAKE_BINARY_DIR})
+    target_link_libraries(compresseur_tests PRIVATE compresseur_dsp)
+    if (MSVC)
+        target_compile_options(compresseur_tests PRIVATE /utf-8)
+    else()
+        target_compile_options(compresseur_tests PRIVATE -O2)
     endif()
-    # developer tool: process a real recording, e.g. koravox_render voice.wav out.wav key=11 corr=1
-    add_executable(koravox_render tests/RenderFile.cpp)
-    target_link_libraries(koravox_render PRIVATE koravox_dsp)
-    # developer tool: harmony voice quality against a perfect harmony sung by the same synthetic singer
-    add_executable(koravox_harmonyq tests/HarmonyQuality.cpp)
-    target_link_libraries(koravox_harmonyq PRIVATE koravox_dsp)
 endif()
 
 # ------------------------------------------------------------------ Plugin
-if (KORAVOX_BUILD_PLUGIN)
+if (COMPR_BUILD_PLUGIN)
     include(FetchContent)
     set(FETCHCONTENT_QUIET OFF)
     FetchContent_Declare(JUCE
@@ -64,90 +63,92 @@ if (KORAVOX_BUILD_PLUGIN)
     dm_patch_juce("${juce_SOURCE_DIR}")
     add_subdirectory("${juce_SOURCE_DIR}" "${juce_BINARY_DIR}")
 
-    set(KORAVOX_FORMATS VST3 Standalone)
+    set(COMPR_FORMATS VST3 Standalone)
     if (APPLE)
-        list(APPEND KORAVOX_FORMATS AU)
+        list(APPEND COMPR_FORMATS AU)
     endif()
 
-    # Version the plugin reports to the updater. Override only to test the update flow locally,
-    # e.g. -DKORAVOX_TEST_VERSION=0.9.0 makes the build believe a newer release exists.
-    if(DEFINED KORAVOX_TEST_VERSION)
-        set(KORAVOX_REPORTED_VERSION "${KORAVOX_TEST_VERSION}")
+    # Version the plugin reports to the updater. Override only to test the update flow locally.
+    if(DEFINED COMPR_TEST_VERSION)
+        set(COMPR_REPORTED_VERSION "${COMPR_TEST_VERSION}")
     else()
-        set(KORAVOX_REPORTED_VERSION "${PROJECT_VERSION}")
+        set(COMPR_REPORTED_VERSION "${PROJECT_VERSION}")
     endif()
 
-    juce_add_plugin(KoraVox
-        PRODUCT_NAME "KoraVox Harmonizer"
-        COMPANY_NAME "KoraVox Audio"
-        COMPANY_WEBSITE "https://github.com"
-        BUNDLE_ID "com.koravox.harmonizer"
-        PLUGIN_MANUFACTURER_CODE Krvx
-        PLUGIN_CODE Kvhz
-        FORMATS ${KORAVOX_FORMATS}
+    juce_add_plugin(DiagnosticCompresseur
+        PRODUCT_NAME "Diagnostic Musique Compresseur"
+        COMPANY_NAME "Diagnostic Music"
+        COMPANY_WEBSITE "https://github.com/abdoulhamadywone-dot/kora-music"
+        BUNDLE_ID "com.diagnosticmusic.compresseur"
+        PLUGIN_MANUFACTURER_CODE Dgmk
+        PLUGIN_CODE Dmcp
+        FORMATS ${COMPR_FORMATS}
         IS_SYNTH FALSE
-        NEEDS_MIDI_INPUT TRUE
+        NEEDS_MIDI_INPUT FALSE
         NEEDS_MIDI_OUTPUT FALSE
         NEEDS_CURL TRUE
         IS_MIDI_EFFECT FALSE
         EDITOR_WANTS_KEYBOARD_FOCUS FALSE
         COPY_PLUGIN_AFTER_BUILD FALSE
-        VST3_CATEGORIES Fx Pitch\ Shift
-        AU_MAIN_TYPE kAudioUnitType_MusicEffect
-        DESCRIPTION "Vocal harmonizer, doubler, pitch correction and mixing chain")
+        VST3_CATEGORIES Fx Dynamics
+        AU_MAIN_TYPE kAudioUnitType_Effect
+        DESCRIPTION "Vocal and mix compressor with a needle meter and a built-in softener")
 
-    target_sources(KoraVox PRIVATE
+    target_sources(DiagnosticCompresseur PRIVATE
         src/plugin/PluginProcessor.cpp
         src/plugin/PluginEditor.cpp
-        src/plugin/Presets.cpp
-        src/plugin/Updater.cpp)
+        src/plugin/Updater.cpp
+        src/ui/Style.cpp)
 
-    target_compile_definitions(KoraVox PUBLIC
+    target_compile_definitions(DiagnosticCompresseur PUBLIC
         JUCE_WEB_BROWSER=0
         JUCE_VST3_CAN_REPLACE_VST2=0
         JUCE_DISPLAY_SPLASH_SCREEN=0
-        KORAVOX_VERSION="${KORAVOX_REPORTED_VERSION}"
-        KORAVOX_UPDATE_REPO="abdoulhamadywone-dot/kora-music")
+        COMPR_VERSION="${COMPR_REPORTED_VERSION}"
+        COMPR_UPDATE_REPO="abdoulhamadywone-dot/kora-music")
 
-    if (KORAVOX_BUILD_HOSTTEST)
-        juce_add_console_app(koravox_hosttest PRODUCT_NAME "KoraVox Host Test")
-        target_sources(koravox_hosttest PRIVATE tests/HostSmokeTest.cpp)
-        target_compile_definitions(koravox_hosttest PRIVATE
+    if (COMPR_BUILD_HOSTTEST)
+        juce_add_console_app(compresseur_hosttest PRODUCT_NAME "Compresseur Host Test")
+        target_sources(compresseur_hosttest PRIVATE tests/HostSmokeTest.cpp)
+        target_compile_definitions(compresseur_hosttest PRIVATE
             JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1)
-        target_link_libraries(koravox_hosttest PRIVATE
+        if (MSVC)
+            target_compile_options(compresseur_hosttest PRIVATE /utf-8)
+        endif()
+        target_link_libraries(compresseur_hosttest PRIVATE
             juce::juce_audio_processors juce::juce_gui_basics juce::juce_recommended_config_flags ${CMAKE_DL_LIBS})
 
-        # interface test: opens the editor, moves / detaches / hides modules like a user, checks
-        # the window follows and that the arrangement is saved with the project
-        juce_add_console_app(koravox_flowtest PRODUCT_NAME "KoraVox Flow Test")
-        target_sources(koravox_flowtest PRIVATE
+        # interface test: opens the editor, turns the knobs and switches like a user, checks the
+        # window, the size kept with the project, and saves a snapshot
+        juce_add_console_app(compresseur_flowtest PRODUCT_NAME "Compresseur Flow Test")
+        target_sources(compresseur_flowtest PRIVATE
             tests/PluginFlowTest.cpp
             src/plugin/PluginProcessor.cpp
             src/plugin/PluginEditor.cpp
-            src/plugin/Presets.cpp
-            src/plugin/Updater.cpp)
-        target_compile_definitions(koravox_flowtest PRIVATE
+                src/plugin/Updater.cpp
+            src/ui/Style.cpp)
+        target_compile_definitions(compresseur_flowtest PRIVATE
             JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1
-            KORAVOX_VERSION="${KORAVOX_REPORTED_VERSION}"
-            KORAVOX_UPDATE_REPO="abdoulhamadywone-dot/kora-music"
-            KORAVOX_UPDATE_NO_AUTOCHECK=1
-            KORAVOX_UPDATE_NO_LAUNCH=1)
+            COMPR_VERSION="${COMPR_REPORTED_VERSION}"
+            COMPR_UPDATE_REPO="abdoulhamadywone-dot/kora-music"
+            COMPR_UPDATE_NO_AUTOCHECK=1
+            COMPR_UPDATE_NO_LAUNCH=1)
         if (MSVC)
-            target_compile_options(koravox_flowtest PRIVATE /utf-8)
+            target_compile_options(compresseur_flowtest PRIVATE /utf-8)
         endif()
-        target_link_libraries(koravox_flowtest PRIVATE
-            koravox_dsp juce::juce_audio_utils juce::juce_cryptography juce::juce_recommended_config_flags ${CMAKE_DL_LIBS})
+        target_link_libraries(compresseur_flowtest PRIVATE
+            compresseur_dsp juce::juce_audio_utils juce::juce_cryptography juce::juce_recommended_config_flags ${CMAKE_DL_LIBS})
     endif()
 
     if (MSVC)
-        target_compile_options(KoraVox PRIVATE /utf-8)
+        target_compile_options(DiagnosticCompresseur PRIVATE /utf-8)
     else()
-        target_compile_options(KoraVox PRIVATE -Wno-float-equal)
+        target_compile_options(DiagnosticCompresseur PRIVATE -Wno-float-equal)
     endif()
 
-    target_link_libraries(KoraVox
+    target_link_libraries(DiagnosticCompresseur
         PRIVATE
-            koravox_dsp
+            compresseur_dsp
             juce::juce_audio_utils
             juce::juce_cryptography
         PUBLIC

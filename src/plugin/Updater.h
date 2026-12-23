@@ -1,11 +1,11 @@
-// KoraVox — update checker / downloader (GitHub Releases)
+// Diagnostic Musique Compresseur — update checker / downloader (GitHub Releases)
 #pragma once
 #include <juce_core/juce_core.h>
 #include <juce_data_structures/juce_data_structures.h>
 #include <juce_events/juce_events.h>
 #include <juce_cryptography/juce_cryptography.h>
 
-// One instance is shared by every KoraVox window in the host (juce::SharedResourcePointer), so
+// One instance is shared by every Diagnostic Musique Compresseur window in the host (juce::SharedResourcePointer), so
 // a download keeps going when the plugin window is closed and several instances do not each
 // query GitHub.
 class Updater : private juce::Thread {
@@ -36,6 +36,10 @@ public:
 
     static juce::String currentVersion();
     static bool isNewer(const juce::String& candidate, const juce::String& current);
+    // tag prefix of this plug-in's releases ("compresseur-v"), and the newest of them in a GitHub
+    // release list (void if there is none: the repository also holds KoraVox releases)
+    static juce::String tagPrefix();
+    static juce::var pickRelease(const juce::var& releaseList);
 
     // persistent settings
     static bool autoCheckEnabled();

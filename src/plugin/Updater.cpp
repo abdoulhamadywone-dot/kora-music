@@ -1,26 +1,49 @@
-// KoraVox — update checker / downloader (GitHub Releases)
+// Diagnostic Musique Compresseur — update checker / downloader (GitHub Releases)
 //
-// Only one request is made: the public "latest release" endpoint of the project's GitHub
-// repository. No personal data is sent. The answer is cached for one hour so opening the
-// plugin window many times does not hit the network every time.
+// Only one request is made: the public list of releases of the GitHub repository. That
+// repository also publishes KoraVox, so only releases tagged "compresseur-v<version>" whose
+// installer is named "Diagnostic-Musique-Compresseur-..." are considered. No personal data is
+// sent. The answer is cached for one hour so opening the plugin window many times does not
+// hit the network every time.
 #include "Updater.h"
 
-#ifndef KORAVOX_VERSION
-#define KORAVOX_VERSION "0.0.0"
+#ifndef COMPR_VERSION
+#define COMPR_VERSION "0.0.0"
 #endif
-#ifndef KORAVOX_UPDATE_REPO
-#define KORAVOX_UPDATE_REPO "abdoulhamadywone-dot/kora-music"
+#ifndef COMPR_UPDATE_REPO
+#define COMPR_UPDATE_REPO "abdoulhamadywone-dot/kora-music"
+#endif
+#ifndef COMPR_UPDATE_TAG_PREFIX
+#define COMPR_UPDATE_TAG_PREFIX "compresseur-v"
 #endif
 
-static const char* kApiUrl = "https://api.github.com/repos/" KORAVOX_UPDATE_REPO "/releases/latest";
-static const char* kReleasesPage = "https://github.com/" KORAVOX_UPDATE_REPO "/releases/latest";
+static const char* kApiUrl = "https://api.github.com/repos/" COMPR_UPDATE_REPO "/releases?per_page=30";
+static const char* kReleasesPage = "https://github.com/" COMPR_UPDATE_REPO "/releases";
+static const char* kAssetPrefix = "Diagnostic-Musique-Compresseur-";
 static const juce::int64 kCacheMs = 60 * 60 * 1000; // 1 hour
 
-Updater::Updater() : juce::Thread("KoraVox updater") {}
+Updater::Updater() : juce::Thread("Diagnostic Musique Compresseur updater") {}
 
 Updater::~Updater() { stopThread(15000); }
 
-juce::String Updater::currentVersion() { return KORAVOX_VERSION; }
+juce::String Updater::currentVersion() { return COMPR_VERSION; }
+
+juce::String Updater::tagPrefix() { return COMPR_UPDATE_TAG_PREFIX; }
+
+juce::var Updater::pickRelease(const juce::var& list) {
+    juce::var best;
+    juce::String bestVersion;
+    if (auto* arr = list.getArray())
+        for (auto& r : *arr) {
+            if ((bool) r.getProperty("draft", false) || (bool) r.getProperty("prerelease", false)) continue;
+            const juce::String tag = r.getProperty("tag_name", "").toString();
+            if (! tag.startsWithIgnoreCase(tagPrefix())) continue;
+            const juce::String version = tag.substring(tagPrefix().length());
+            if (version.isEmpty() || ! juce::CharacterFunctions::isDigit(version[0])) continue;
+            if (best.isVoid() || isNewer(version, bestVersion)) { best = r; bestVersion = version; }
+        }
+    return best;
+}
 
 bool Updater::isNewer(const juce::String& candidate, const juce::String& current) {
     auto parts = [](juce::String v) {
@@ -41,14 +64,14 @@ std::unique_ptr<juce::PropertiesFile> Updater::openSettings() {
     juce::PropertiesFile::Options o;
     o.applicationName = "settings";
     o.filenameSuffix = ".xml";
-    o.folderName = "KoraVox";
+    o.folderName = "Diagnostic Musique Compresseur";
     o.osxLibrarySubFolder = "Application Support";
     o.storageFormat = juce::PropertiesFile::storeAsXML;
     return std::make_unique<juce::PropertiesFile>(o);
 }
 
 bool Updater::autoCheckEnabled() {
-#if defined(KORAVOX_UPDATE_NO_AUTOCHECK) // test builds: never go online by themselves
+#if defined(COMPR_UPDATE_NO_AUTOCHECK)   // test builds: never touch the network
     return false;
 #else
     return openSettings()->getBoolValue("autoCheckUpdates", true);
@@ -123,8 +146,8 @@ void Updater::run() {
 }
 
 static juce::String platformAssetSuffix() {
-#if defined(KORAVOX_UPDATE_ASSET_SUFFIX) // test builds only
-    return KORAVOX_UPDATE_ASSET_SUFFIX;
+#if defined(COMPR_UPDATE_ASSET_SUFFIX) // test builds only
+    return COMPR_UPDATE_ASSET_SUFFIX;
 #elif JUCE_WINDOWS
     return "-Windows-Setup.exe";
 #elif JUCE_MAC
@@ -140,32 +163,36 @@ void Updater::doCheck(bool force) {
     juce::String json;
 
     if (!force && now - settings->getValue("lastCheckMs", "0").getLargeIntValue() < kCacheMs)
-        json = settings->getValue("lastReleaseJson");
+        json = settings->getValue("lastCompresseurRelease");
 
     if (json.isEmpty()) {
         int status = 0;
         auto opts = juce::URL::InputStreamOptions(juce::URL::ParameterHandling::inAddress)
-                        .withExtraHeaders("User-Agent: KoraVox-Updater/" KORAVOX_VERSION "\r\nAccept: application/vnd.github+json")
+                        .withExtraHeaders("User-Agent: DiagnosticCompresseur-Updater/" COMPR_VERSION "\r\nAccept: application/vnd.github+json")
                         .withConnectionTimeoutMs(8000)
                         .withStatusCode(&status)
                         .withNumRedirectsToFollow(5);
         std::unique_ptr<juce::InputStream> in(juce::URL(kApiUrl).createInputStream(opts));
-        if (in != nullptr) json = in->readEntireStreamAsString();
-        if (in == nullptr || status != 200 || json.isEmpty()) {
+        juce::String listJson;
+        if (in != nullptr) listJson = in->readEntireStreamAsString();
+        if (in == nullptr || status != 200 || listJson.isEmpty()) {
             const juce::ScopedLock sl(lock);
             info.state = State::Failed;
             info.error = in == nullptr ? juce::String::fromUTF8("Pas de connexion Internet")
                                        : "GitHub: HTTP " + juce::String(status);
             return;
         }
+        // keep only this plug-in's newest release ("{}" when none is published yet)
+        const juce::var chosen = pickRelease(juce::JSON::parse(listJson));
+        json = chosen.isVoid() ? juce::String("{}") : juce::JSON::toString(chosen, true);
         settings->setValue("lastCheckMs", juce::String(now));
-        settings->setValue("lastReleaseJson", json);
+        settings->setValue("lastCompresseurRelease", json);
         settings->saveIfNeeded();
     }
 
     auto v = juce::JSON::parse(json);
     juce::String tag = v.getProperty("tag_name", "").toString();
-    juce::String version = tag.trimCharactersAtStart("vV");
+    juce::String version = tag.startsWithIgnoreCase(tagPrefix()) ? tag.substring(tagPrefix().length()) : juce::String();
     juce::String notes = v.getProperty("body", "").toString();
     juce::String page = v.getProperty("html_url", kReleasesPage).toString();
     juce::String assetUrl, assetName, assetSha;
@@ -173,7 +200,7 @@ void Updater::doCheck(bool force) {
     if (auto* assets = v.getProperty("assets", juce::var()).getArray())
         for (auto& a : *assets) {
             juce::String name = a.getProperty("name", "").toString();
-            if (suffix.isNotEmpty() && name.endsWith(suffix)) {
+            if (suffix.isNotEmpty() && name.startsWith(kAssetPrefix) && name.endsWith(suffix)) {
                 assetName = name;
                 assetUrl = a.getProperty("browser_download_url", "").toString();
                 juce::String digest = a.getProperty("digest", "").toString(); // "sha256:<hex>"
@@ -200,16 +227,16 @@ void Updater::doCheck(bool force) {
 
 void Updater::doDownload() {
     Info i = getInfo();
-    auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("KoraVox-update");
+    auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("DiagnosticCompresseur-update");
     dir.createDirectory();
-    auto target = dir.getChildFile(i.assetName.isNotEmpty() ? i.assetName : "KoraVox-update.bin");
+    auto target = dir.getChildFile(i.assetName.isNotEmpty() ? i.assetName : "DiagnosticCompresseur-update.bin");
     auto partial = target.withFileExtension(target.getFileExtension() + ".part");
     partial.deleteFile();
 
     int status = 0;
     juce::StringPairArray headers;
     auto opts = juce::URL::InputStreamOptions(juce::URL::ParameterHandling::inAddress)
-                    .withExtraHeaders("User-Agent: KoraVox-Updater/" KORAVOX_VERSION)
+                    .withExtraHeaders("User-Agent: DiagnosticCompresseur-Updater/" COMPR_VERSION)
                     .withConnectionTimeoutMs(15000)
                     .withStatusCode(&status)
                     .withResponseHeaders(&headers)
@@ -259,7 +286,7 @@ void Updater::doDownload() {
     }
     // Launch the installer from the message thread. Only a copy of the file is captured, so
     // this is safe even if every plugin instance has been closed in the meantime.
-#if ! defined(KORAVOX_UPDATE_NO_LAUNCH)
+#if ! defined(COMPR_UPDATE_NO_LAUNCH)
     juce::MessageManager::callAsync([target] { target.startAsProcess(); });
 #endif
 }
