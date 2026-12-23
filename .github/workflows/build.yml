@@ -262,7 +262,7 @@ jobs:
     # Publishes/updates the release "denoise-v<VERSION>" (VERSION from CMakeLists.txt) on every push
     # to the branch; never without the Windows installer (the in-plugin updater relies on it)
     if: ${{ !cancelled() && needs.windows-installer.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/diagnostic-musique-denoise' }}
-    needs: [ windows-installer, macos, linux ]
+    needs: [ windows-installer, linux ]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -286,6 +286,28 @@ jobs:
           files: |
             artifacts/DMD-Windows/*.exe
             artifacts/DMD-Windows/*.zip
-            artifacts/DMD-macOS/*.pkg
             artifacts/DMD-Linux/*.tar.gz
+          body_path: RELEASE_NOTES.md
+
+  macos-release:
+    name: Add the macOS installer to the release
+    # Mac machines can be long to come on GitHub: the Windows and Linux files do not wait for them
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.macos.result == 'success' }}
+    needs: [ release, macos ]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Version
+        id: ver
+        run: echo "version=$(sed -nE 's/^project\(DiagnosticMusiqueDenoise VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: DMD-macOS
+          path: mac
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: denoise-v${{ steps.ver.outputs.version }}
+          make_latest: 'false'
+          overwrite_files: true
+          files: mac/*.pkg
           body_path: RELEASE_NOTES.md
