@@ -2,6 +2,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "DmdModelData.h"
+#include "HostSafe.h"
 #include <mutex>
 
 using APF = juce::AudioParameterFloat;
@@ -389,4 +390,7 @@ void DenoiseProcessor::setStateInformation(const void* data, int sizeInBytes) {
 
 juce::AudioProcessorEditor* DenoiseProcessor::createEditor() { return new DenoiseEditor(*this); }
 
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new DenoiseProcessor(); }
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
+    dm::keepModuleLoaded();         // see HostSafe.h
+    return new DenoiseProcessor();
+}
