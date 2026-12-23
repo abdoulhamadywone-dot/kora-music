@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "Presets.h"
+#include "HostSafe.h"
 
 using namespace koravox;
 using APF = juce::AudioParameterFloat;
@@ -358,4 +359,7 @@ void KoraVoxProcessor::setStateInformation(const void* data, int sizeInBytes) {
 
 juce::AudioProcessorEditor* KoraVoxProcessor::createEditor() { return new KoraVoxEditor(*this); }
 
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new KoraVoxProcessor(); }
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
+    dm::keepModuleLoaded();         // see HostSafe.h
+    return new KoraVoxProcessor();
+}
