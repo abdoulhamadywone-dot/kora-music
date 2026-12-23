@@ -1,4 +1,8 @@
-## Diagnostic Musique Deesser 1.0.1
+## Diagnostic Musique Deesser 1.0.2
+
+- **Bulles d'aide** : la dernière ligne n'est plus coupée.
+
+### Version 1.0.1
 
 - **Cubase ne se bloque plus quand on enlève l'effet** : l'effet n'attend plus la réponse d'Internet (recherche de mise à jour) pour partir, et plus rien n'est arrêté de force.
 - La fenêtre n'utilise plus la carte graphique, et l'effet reste en mémoire jusqu'à la fermeture de Cubase : rien ne peut plus manquer à Cubase au moment du retrait.
@@ -15,4 +19,4 @@ Premier deesser de Diagnostic Music (Khus) : un petit effet en deux parties.
 - **Clarté** : de l'air sans le côté aiguisé. **Écoute** : ce qui est retiré.
 - Latence 2,5 ms, VST3 64 et 32 bits (Cubase 5 compris), AU et application autonome sur macOS.
 
-**Installation Windows** : téléchargez `Diagnostic-Musique-Deesser-1.0.1-Windows-Setup.exe` ci-dessous.
+**Installation Windows** : téléchargez `Diagnostic-Musique-Deesser-1.0.2-Windows-Setup.exe` ci-dessous.
