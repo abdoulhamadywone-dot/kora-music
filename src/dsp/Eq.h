@@ -9,6 +9,7 @@
 // crossfades), so nothing clicks, even while a band is moved during playback or automation.
 #pragma once
 #include <atomic>
+#include <cstddef>
 #include <vector>
 
 namespace deq {
@@ -60,7 +61,7 @@ inline bool isDynamic(const BandParams& b) { return b.on && (b.dynRange > 0.001f
 
 class Equalizer {
 public:
-    Equalizer() : scopePre((size_t) kScope, 0.0f), scopePost((size_t) kScope, 0.0f) {}   // usable before prepare()
+    Equalizer() : scopePre((std::size_t) kScope, 0.0f), scopePost((std::size_t) kScope, 0.0f) {}   // usable before prepare()
     void prepare(double sampleRate, int maxBlock);
     void reset();
     void setParams(const Params& p) { target = p; }

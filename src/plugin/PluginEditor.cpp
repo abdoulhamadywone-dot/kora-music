@@ -447,8 +447,9 @@ Content::Content(EqProcessor& p)
             sub.addItem(i + 1, proc.getProgramName(i), true, i == proc.program);
         }
         flush();
-        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&presetBtn), [safe = juce::Component::SafePointer<Content>(this)](int r) {
-            if (safe != nullptr && r > 0) safe->choosePreset(r - 1);
+        const juce::Component::SafePointer<Content> safe(this);
+        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&presetBtn), [safe](int r) {
+            if (auto* c = safe.getComponent(); c != nullptr && r > 0) c->choosePreset(r - 1);
         });
     };
     prevBtn.setButtonText("<"); nextBtn.setButtonText(">");
