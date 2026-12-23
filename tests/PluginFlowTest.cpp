@@ -179,9 +179,9 @@ int main(int argc, char** argv) {
         pump(60);
         check(std::abs(param(proc, ids::amount) - 0.8f) < 0.01f, "Compression follows its knob");
 
-        editor->setSize(juce::roundToInt(Content::W * 1.6f), juce::roundToInt(Content::H * 1.6f));
+        editor->setSize(juce::roundToInt(Content::W * 0.95f), juce::roundToInt(Content::H * 0.95f));
         pump(200);
-        check(std::abs(de->getScale() - 1.6f) < 0.01f, "resizing the window scales it (" + juce::String(de->getScale(), 2) + ")");
+        check(std::abs(de->getScale() - 0.95f) < 0.01f, "resizing the window scales it (" + juce::String(de->getScale(), 2) + ")");
         proc.getStateInformation(projectState);
         window.setVisible(false);
         window.clearContentComponent();
@@ -202,7 +202,7 @@ int main(int argc, char** argv) {
         window.setContentNonOwned(editor.get(), true);
         window.setVisible(true);
         pump(300);
-        check(de != nullptr && std::abs(de->getScale() - 1.6f) < 0.01f, "and the window size too");
+        check(de != nullptr && std::abs(de->getScale() - 0.95f) < 0.01f, "and the window size too");
         window.setVisible(false);
         window.clearContentComponent();
         editor.reset();

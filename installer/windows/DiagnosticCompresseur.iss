@@ -93,13 +93,17 @@ Filename: "{app}\Guide Potal.txt"; Description: "Lire le guide d'utilisation"; F
 // and prevents a new Cubase from opening until the computer restarts.
 function HostStillRunning(): String;
 var
-  Wmi, List: Variant;
+  Locator, Wmi, List, Item: Variant;
 begin
   Result := '';
   try
-    Wmi := CreateOleObject('WbemScripting.SWbemLocator').ConnectServer('.', 'root\CIMV2');
+    Locator := CreateOleObject('WbemScripting.SWbemLocator');
+    Wmi := Locator.ConnectServer('.', 'root\CIMV2');
     List := Wmi.ExecQuery('SELECT Name FROM Win32_Process WHERE Name LIKE ''Cubase%.exe'' OR Name LIKE ''Nuendo%.exe''');
-    if List.Count > 0 then Result := List.ItemIndex(0).Name;
+    if List.Count > 0 then begin
+      Item := List.ItemIndex(0);
+      Result := Item.Name;
+    end;
   except
     Result := '';
   end;
