@@ -260,7 +260,7 @@ jobs:
     # Publishes/updates the release "kossam-v<VERSION>" (VERSION from CMakeLists.txt) on every push
     # to the branch; never without the Windows installer (the in-plugin updater relies on it)
     if: ${{ !cancelled() && needs.windows-installer.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/kodde-e-kossam' }}
-    needs: [ windows-installer, macos, linux ]
+    needs: [ windows-installer, linux ]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -284,6 +284,28 @@ jobs:
           files: |
             artifacts/KK-Windows/*.exe
             artifacts/KK-Windows/*.zip
-            artifacts/KK-macOS/*.pkg
             artifacts/KK-Linux/*.tar.gz
+          body_path: RELEASE_NOTES.md
+
+  macos-release:
+    name: Add the macOS installer to the release
+    # Mac machines can be long to come on GitHub: the Windows and Linux files do not wait for them
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.macos.result == 'success' }}
+    needs: [ release, macos ]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Version
+        id: ver
+        run: echo "version=$(sed -nE 's/^project\(KoddeEKossam VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: KK-macOS
+          path: mac
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: kossam-v${{ steps.ver.outputs.version }}
+          make_latest: 'false'
+          overwrite_files: true
+          files: mac/*.pkg
           body_path: RELEASE_NOTES.md
