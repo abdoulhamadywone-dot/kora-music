@@ -17,7 +17,7 @@ Formats : VST3 (Windows / macOS / Linux), AU (macOS) et application autonome.
    `C:\Program Files (x86)\Common Files\VST3\`. Cubase utilise automatiquement la bonne version, de Cubase 5
    (32 ou 64 bits) aux versions les plus récentes.
 3. Ouvrez Cubase. Sur une piste audio, ouvrez un emplacement d'**insert** : KoraVox Harmonizer est dans la
-   catégorie **Pitch Shift** (fabricant *KoraVox Audio*). Dans les Cubase récents, vous pouvez aussi taper « Kora »
+   catégorie **Pitch Shift** (fabricant *Diagnostic Music*). Dans les Cubase récents, vous pouvez aussi taper « Kora »
    dans le champ de recherche.
 4. Il n'apparaît pas ?
    - Cubase récent : **Studio > Gestionnaire de plug-ins**, cherchez « Kora » ; s'il est dans la *liste de blocage*,

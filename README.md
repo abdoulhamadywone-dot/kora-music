@@ -72,7 +72,7 @@ Compatible avec **toutes les versions de Cubase, de Cubase 5 aux plus récentes*
 Windows installe les deux versions du plugin au format VST3 « fichier unique » (`KoraVox.vst3`), reconnu par les
 anciens hôtes comme par les récents. Windows 10 ou 11 est nécessaire.
 
-Dans Cubase, KoraVox est un effet d'insert : catégorie **Pitch Shift**, fabricant *KoraVox Audio* (ou tapez « Kora »
+Dans Cubase, KoraVox est un effet d'insert : catégorie **Pitch Shift**, fabricant *Diagnostic Music* (ou tapez « Kora »
 dans la recherche des Cubase récents).
 Mode d'emploi complet : [docs/GUIDE.md](docs/GUIDE.md).
 

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(KoraVox VERSION 2.0.2 LANGUAGES C CXX)
+project(KoraVox VERSION 2.0.3 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -80,7 +80,7 @@ if (KORAVOX_BUILD_PLUGIN)
 
     juce_add_plugin(KoraVox
         PRODUCT_NAME "KoraVox Harmonizer"
-        COMPANY_NAME "KoraVox Audio"
+        COMPANY_NAME "Diagnostic Music"
         COMPANY_WEBSITE "https://github.com"
         BUNDLE_ID "com.koravox.harmonizer"
         PLUGIN_MANUFACTURER_CODE Krvx
