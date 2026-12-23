@@ -1,4 +1,16 @@
-## Diagnostic Musique EQ 1.0.0
+## LAAƁAL 2.0.0
+
+L'égaliseur de Diagnostic Music (Khus) change de nom et de visage. « Laaɓal » : la propreté, la clarté, en pulaar. Il remplace « Diagnostic Musique EQ » ; les anciens projets gardent leur réglage.
+
+- **Nouvelle façade** de la famille : métal brossé vert bouteille et or, boutons 3D en relief, bande sahélienne, vu-mètre à aiguille.
+- **26 préréglages** par catégorie : voix, rap, chœurs, instrumental, batterie, basse, instruments, morceau.
+- **Cubase ne se bloque plus quand on enlève l'effet** : il n'attend plus Internet pour partir, et sa fenêtre n'utilise plus la carte graphique.
+- Installateur avec ses visuels ; il repère un Cubase resté bloqué en arrière-plan.
+- Le son ne change pas : 8 bandes, bandes dynamiques, Mid/Side, aucune latence.
+
+**Installation Windows** : téléchargez `Diagnostic-Musique-EQ-2.0.0-Windows-Setup.exe` ci-dessous.
+
+### Version 1.0.0
 
 Premier égaliseur de la famille, *Made By Diagnostic Music (Khus)* : même motif sahélien, mêmes plaques en métal
 brossé, boutons et interrupteurs que KoraVox et Denoise, ici en **bleu nuit et cuivre**.
@@ -23,6 +35,6 @@ brossé, boutons et interrupteurs que KoraVox et Denoise, ici en **bleu nuit et 
 
 Mesures : bande à +6 dB mesurée à +6,00 dB ; toutes les bandes éteintes, le son ressort identique à l'octet près.
 
-Installation : `Diagnostic-Musique-EQ-1.0.0-Windows-Setup.exe` (Windows, 32 et 64 bits) ou
-`Diagnostic-Musique-EQ-1.0.0-macOS.pkg` (macOS) ci-dessous. Guide :
+Installation : `Diagnostic-Musique-EQ-1.0.1-Windows-Setup.exe` (Windows, 32 et 64 bits) ou
+`Diagnostic-Musique-EQ-1.0.1-macOS.pkg` (macOS) ci-dessous. Guide :
 https://github.com/abdoulhamadywone-dot/kora-music/blob/diagnostic-musique-eq/docs/GUIDE.md

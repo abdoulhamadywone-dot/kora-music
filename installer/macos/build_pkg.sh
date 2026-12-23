@@ -5,7 +5,7 @@ set -euo pipefail
 VERSION="$1"
 ART="$2"
 OUT="$3"
-NAME="Diagnostic Musique EQ"
+NAME="Laabal"
 FILE="Diagnostic-Musique-EQ"
 ID="com.koravox.diagnosticeq"
 WORK="$(mktemp -d)"
@@ -41,7 +41,7 @@ cat > "$WORK/distribution.xml" <<XML
     <choice id="au" title="Plugin Audio Unit" description="Pour Logic Pro et GarageBand">
         <pkg-ref id="$ID.au"/>
     </choice>
-    <choice id="app" title="Application autonome" description="Diagnostic Musique EQ sans DAW">
+    <choice id="app" title="Application autonome" description="Laabal sans DAW">
         <pkg-ref id="$ID.app"/>
     </choice>
     <pkg-ref id="$ID.vst3" version="$VERSION">vst3.pkg</pkg-ref>

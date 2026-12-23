@@ -1,4 +1,4 @@
-// Diagnostic Musique EQ — loads the built VST3 like a DAW: scan, instantiate, mono and stereo layouts,
+// LAABAL — loads the built VST3 like a DAW: scan, instantiate, mono and stereo layouts,
 // zero latency, transparency with every band off, a band measured through the host's parameters,
 // state saved and restored, editor shown.
 // Usage: eq_hosttest <path to .vst3 file or bundle> [--no-editor]
@@ -74,8 +74,8 @@ int main(int argc, char** argv) {
     const auto& desc = *types[0];
     std::printf("  plugin: %s by %s, category %s, version %s\n", desc.name.toRawUTF8(),
                 desc.manufacturerName.toRawUTF8(), desc.category.toRawUTF8(), desc.version.toRawUTF8());
-    check(desc.name == "Diagnostic Musique EQ", "plugin name");
-    check(desc.manufacturerName == "KoraVox Audio", "vendor name");
+    check(desc.name == "Laabal", "plugin name");
+    check(desc.manufacturerName == "Diagnostic Music", "vendor name");
     check(! desc.isInstrument, "registered as an effect (insert)");
 
     constexpr double sr = 48000.0;
@@ -154,6 +154,34 @@ int main(int argc, char** argv) {
     }
     plugin->releaseResources();
     plugin.reset();
+
+    // put on a track and taken off again, window open or not, while it may still be asking for updates
+    {
+        double slowest = 0.0;
+        bool all = true;
+        for (int k = 0; k < 12; ++k) {
+            auto p = format.createInstanceFromDescription(desc, sr, block, error);
+            if (p == nullptr) { all = false; break; }
+            p->prepareToPlay(sr, block);
+            juce::AudioBuffer<float> silence(2, block);
+            juce::MidiBuffer noMidi;
+            silence.clear();
+            p->processBlock(silence, noMidi);
+            std::unique_ptr<juce::AudioProcessorEditor> ed(withEditor && k % 3 != 2 ? p->createEditorIfNeeded() : nullptr);
+            if (ed != nullptr) {
+                ed->addToDesktop(juce::ComponentPeer::windowHasTitleBar);
+                ed->setVisible(true);
+                juce::MessageManager::getInstance()->runDispatchLoopUntil(k % 2 == 0 ? 60 : 300);
+            }
+            const double t0 = juce::Time::getMillisecondCounterHiRes();
+            ed.reset();
+            p->releaseResources();
+            p.reset();
+            slowest = juce::jmax(slowest, juce::Time::getMillisecondCounterHiRes() - t0);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+        }
+        check(all && slowest < 1500.0, "put on and taken off 12 times, never waits (slowest " + juce::String(slowest, 0) + " ms)");
+    }
     std::printf(failures == 0 ? "HOST TEST PASSED\n" : "HOST TEST FAILED (%d)\n", failures);
     return failures == 0 ? 0 : 1;
 }

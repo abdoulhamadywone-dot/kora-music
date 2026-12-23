@@ -1,4 +1,4 @@
-# Diagnostic Musique EQ
+# LAAƁAL
 
 **Égaliseur paramétrique gratuit et open source.** *Made By Diagnostic Music (Khus).* 8 bandes assorties à
 l'analogique, bandes dynamiques, Mid/Side, analyseur et courbe interactive. Plugin **VST3 / AU** pour Cubase (de
@@ -6,9 +6,9 @@ Cubase 5 aux versions récentes), FL Studio, Studio One, Ableton Live, Reaper, L
 
 > Le code de ce plugin est sur la branche `diagnostic-musique-eq` du dépôt KoraVox. Ses versions sont publiées dans
 > les [Releases du dépôt](https://github.com/abdoulhamadywone-dot/kora-music/releases) sous le nom
-> **Diagnostic Musique EQ x.y.z** (étiquette `eq-vx.y.z`).
+> **LAAƁAL x.y.z** (étiquette `eq-vx.y.z`).
 
-![Diagnostic Musique EQ](docs/screenshot.png)
+![LAAƁAL](docs/screenshot.png)
 
 ## Ce qu'il fait
 - **8 bandes** : cloche, plateaux grave et aigu, coupe-bas et coupe-haut (6 à 48 dB/oct), coupure (notch).
@@ -24,7 +24,7 @@ Mode d'emploi : [docs/GUIDE.md](docs/GUIDE.md).
 
 ## Installation
 Téléchargez dans les [Releases](https://github.com/abdoulhamadywone-dot/kora-music/releases) la version
-**Diagnostic Musique EQ x.y.z** :
+**LAAƁAL x.y.z** :
 
 | Système | Fichier | Emplacement du plugin |
 |---|---|---|

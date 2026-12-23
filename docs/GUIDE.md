@@ -1,11 +1,17 @@
-# Diagnostic Musique EQ — guide
+# LAAƁAL — guide
+
+« Laaɓal » : la propreté, la clarté, en pulaar. Dans votre logiciel, il s'appelle **Laabal**.
 
 *Made By Diagnostic Music (Khus).* Égaliseur paramétrique à 8 bandes pour Cubase (Cubase 5 et suivants), FL Studio,
 Studio One, Ableton Live, Reaper, Logic...
 
 ## 1. Installation
 Lancez `Diagnostic-Musique-EQ-x.y.z-Windows-Setup.exe` (Windows : VST3 32 et 64 bits) ou le `.pkg` (macOS :
-VST3 et AU). Dans Cubase : insert, catégorie **EQ**, fabricant *KoraVox Audio*, ou tapez « EQ » dans la recherche.
+VST3 et AU). Dans Cubase : insert, catégorie **EQ**, fabricant *Diagnostic Music*, ou tapez « Laabal » dans la recherche.
+
+## Préréglages
+Le nom en haut, ou < et > : 26 points de départ (voix, rap, chœurs, instrumental, batterie, basse, instruments,
+morceau). Un « * » après le nom : vous l'avez modifié.
 
 ## 2. La courbe
 - **Les 8 points colorés** sont les bandes. Un point creux est une bande éteinte : cliquez dessus pour l'allumer.
@@ -16,7 +22,7 @@ VST3 et AU). Dans Cubase : insert, catégorie **EQ**, fabricant *KoraVox Audio*,
 - **Clic droit** sur un point : type, placement (Stéréo, Mid, Side, Gauche, Droite), pente, écouter, remettre à zéro.
 - **Alt + clic** sur un point (maintenu) : on n'entend que la zone de cette bande, pour trouver une résonance.
 - La ligne claire est la courbe totale, les zones de couleur sont les bandes. Derrière : l'analyseur (gris = avant,
-  cuivre = après).
+  doré = après).
 
 ## 3. Panneau « BANDE n »
 - **Type** : Cloche, Plateau grave, Plateau aigu, Coupe-bas, Coupe-haut, Coupure (notch).
@@ -35,7 +41,7 @@ VST3 et AU). Dans Cubase : insert, catégorie **EQ**, fabricant *KoraVox Audio*,
 - **Gain auto** : compense le volume quand vous montez ou baissez des bandes. Vous jugez le changement de couleur
   du son, pas le changement de volume.
 - **Analyseur** : avant + après, après seulement, ou arrêté. **Échelle** : ±6, ±12 ou ±24 dB.
-- **Crête de sortie** : devient rouge à 0 dBFS.
+- **Aiguille** : le niveau de sortie (0 VU = -18 dBFS). Le voyant rouge s'allume quand ça sature.
 
 ## 5. Conseils
 - Coupez avant de monter : un coupe-bas à 70–100 Hz sur une voix enlève les bruits de pied et de manipulation.
@@ -56,4 +62,4 @@ internet, tout le reste fonctionne). Le bouton en haut à droite change alors de
 installer**. Seules les versions `eq-v…` du dépôt sont prises en compte ; aucune donnée personnelle n'est envoyée.
 
 ## 8. Crédits
-Diagnostic Musique EQ, gratuit, licence GNU AGPLv3. Filtres : M. Vicanek (2016). Framework JUCE 8.
+LAAƁAL, gratuit, licence GNU AGPLv3. Filtres : M. Vicanek (2016). Framework JUCE 8.

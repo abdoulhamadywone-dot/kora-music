@@ -1,4 +1,4 @@
-// Diagnostic Musique EQ — the equaliser engine. See Eq.h.
+// LAABAL — the equaliser engine. See Eq.h.
 #include "Eq.h"
 #include <algorithm>
 #include <cmath>

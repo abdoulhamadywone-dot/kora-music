@@ -1,10 +1,10 @@
-﻿; Diagnostic Musique EQ — Windows installer (Inno Setup 6)
+﻿; Laabal — Windows installer (Inno Setup 6)
 ; Build:  iscc /DAppVersion=1.0.0 /DPluginsDir=..\..\out\plugins /DStandaloneDir=..\..\out\standalone installer\windows\DiagnosticEQ.iss
 ;   PluginsDir must contain x64\DiagnosticEQ.vst3 and x86\DiagnosticEQ.vst3 (the single-file VST3 DLLs);
-;   StandaloneDir must contain "Diagnostic Musique EQ.exe" (64-bit).
+;   StandaloneDir must contain "Laabal.exe" (64-bit).
 
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "2.0.0"
 #endif
 #ifndef PluginsDir
   #define PluginsDir "..\..\out\plugins"
@@ -14,17 +14,19 @@
 #endif
 ; Single-file VST3 (the original VST3 layout): understood by every host, from Cubase 5 (2009) to today.
 #define PluginFile "DiagnosticEQ.vst3"
-#define AppExe "Diagnostic Musique EQ.exe"
+#define AppExe "Laabal.exe"
 
 [Setup]
 AppId={{C4D018CD-7339-486C-B3A2-575C82C06879}
-AppName=Diagnostic Musique EQ
+AppName=Laabal
 AppVersion={#AppVersion}
-AppVerName=Diagnostic Musique EQ {#AppVersion}
-AppPublisher=KoraVox Audio
-DefaultDirName={autopf}\KoraVox\Diagnostic Musique EQ
-DefaultGroupName=Diagnostic Musique EQ
+AppVerName=Laabal {#AppVersion}
+AppPublisher=Diagnostic Music (Khus)
+DefaultDirName={autopf}\Diagnostic Music\Laabal
+DefaultGroupName=Laabal
 DisableProgramGroupPage=yes
+UsePreviousAppDir=no
+UsePreviousGroup=no
 OutputDir=..\..\dist
 OutputBaseFilename=Diagnostic-Musique-EQ-{#AppVersion}-Windows-Setup
 Compression=lzma2/max
@@ -38,9 +40,16 @@ WizardStyle=modern
 CloseApplications=yes
 CloseApplicationsFilter=*.exe,*.dll,*.vst3
 RestartApplications=no
+; installer visuals
+SetupIconFile=..\..\assets\installer\laabal.ico
+UninstallDisplayIcon={app}\laabal.ico
+WizardImageFile=..\..\assets\installer\wizard_164.bmp,..\..\assets\installer\wizard_205.bmp,..\..\assets\installer\wizard_246.bmp,..\..\assets\installer\wizard_287.bmp,..\..\assets\installer\wizard_328.bmp,..\..\assets\installer\wizard_410.bmp
+WizardSmallImageFile=..\..\assets\installer\small_55.bmp,..\..\assets\installer\small_64.bmp,..\..\assets\installer\small_69.bmp,..\..\assets\installer\small_83.bmp,..\..\assets\installer\small_92.bmp,..\..\assets\installer\small_110.bmp,..\..\assets\installer\small_119.bmp,..\..\assets\installer\small_138.bmp
+WizardImageStretch=no
+DisableWelcomePage=no
 LicenseFile=..\..\LICENSE
 InfoBeforeFile=..\..\installer\windows\readme-install.txt
-UninstallDisplayName=Diagnostic Musique EQ (VST3)
+UninstallDisplayName=Laabal (VST3)
 VersionInfoVersion={#AppVersion}
 
 [Languages]
@@ -56,19 +65,71 @@ Name: "custom"; Description: "Personnalisée"; Flags: iscustom
 Name: "vst3"; Description: "Plugin VST3 32 et 64 bits (Cubase 5 et plus récents, Nuendo, FL Studio, Studio One, Ableton, Reaper...)"; Types: full vst3 custom; Flags: fixed
 Name: "standalone"; Description: "Application autonome (sans DAW)"; Types: full
 
+[InstallDelete]
+; version 1 was called "Diagnostic Musique EQ"
+Type: filesandordirs; Name: "{autopf}\KoraVox\Diagnostic Musique EQ"
+Type: filesandordirs; Name: "{commonprograms}\Diagnostic Musique EQ"
+
 [Files]
+Source: "..\..\assets\installer\laabal.ico"; DestDir: "{app}"; Flags: ignoreversion
 ; 64-bit VST3 -> C:\Program Files\Common Files\VST3 (scanned by 64-bit hosts)
 Source: "{#PluginsDir}\x64\{#PluginFile}"; DestDir: "{commoncf}\VST3"; Components: vst3; Check: Is64BitInstallMode; Flags: ignoreversion restartreplace
 ; 32-bit VST3 -> C:\Program Files (x86)\Common Files\VST3 (scanned by 32-bit hosts, e.g. Cubase 5 32 bits)
 Source: "{#PluginsDir}\x86\{#PluginFile}"; DestDir: "{commoncf32}\VST3"; Components: vst3; Flags: ignoreversion restartreplace
 Source: "{#StandaloneDir}\{#AppExe}"; DestDir: "{app}"; Components: standalone; Check: Is64BitInstallMode; Flags: ignoreversion
-Source: "..\..\docs\GUIDE.md"; DestDir: "{app}"; DestName: "Guide Diagnostic Musique EQ.txt"; Flags: ignoreversion
+Source: "..\..\docs\GUIDE.md"; DestDir: "{app}"; DestName: "Guide Laabal.txt"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "Licence.txt"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\Diagnostic Musique EQ"; Filename: "{app}\{#AppExe}"; Components: standalone; Check: Is64BitInstallMode
-Name: "{group}\Guide Diagnostic Musique EQ"; Filename: "{app}\Guide Diagnostic Musique EQ.txt"
-Name: "{group}\Désinstaller Diagnostic Musique EQ"; Filename: "{uninstallexe}"
+Name: "{group}\Laabal"; Filename: "{app}\{#AppExe}"; Components: standalone; Check: Is64BitInstallMode
+Name: "{group}\Guide Laabal"; Filename: "{app}\Guide Laabal.txt"
+Name: "{group}\Désinstaller Laabal"; Filename: "{uninstallexe}"
 
 [Run]
-Filename: "{app}\Guide Diagnostic Musique EQ.txt"; Description: "Lire le guide d'utilisation"; Flags: postinstall shellexec skipifsilent unchecked
+Filename: "{app}\Guide Laabal.txt"; Description: "Lire le guide d'utilisation"; Flags: postinstall shellexec skipifsilent unchecked
+
+[Code]
+// Cubase (or Nuendo) still running, seen or not: a Cubase blocked in the background keeps the plug-in file
+// and prevents a new Cubase from opening until the computer restarts.
+function HostStillRunning(): String;
+var
+  Locator, Wmi, List, Item: Variant;
+begin
+  Result := '';
+  try
+    Locator := CreateOleObject('WbemScripting.SWbemLocator');
+    Wmi := Locator.ConnectServer('.', 'root\CIMV2');
+    List := Wmi.ExecQuery('SELECT Name FROM Win32_Process WHERE Name LIKE ''Cubase%.exe'' OR Name LIKE ''Nuendo%.exe''');
+    if List.Count > 0 then begin
+      Item := List.ItemIndex(0);
+      Result := Item.Name;
+    end;
+  except
+    Result := '';
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Host: String;
+  Answer, Code: Integer;
+begin
+  Result := '';
+  if WizardSilent() then Exit;
+  Host := HostStillRunning();
+  while Host <> '' do begin
+    Answer := MsgBox(Host + ' est encore en marche.' + #13#10#13#10
+      + 'S''il est ouvert : enregistrez votre projet, fermez-le, puis cliquez sur Non pour vérifier de nouveau.' + #13#10#13#10
+      + 'S''il n''est plus visible à l''écran, il est resté bloqué en arrière-plan : cliquez sur Oui pour le terminer. '
+      + 'Il pourra ensuite se rouvrir sans redémarrer l''ordinateur.', mbConfirmation, MB_YESNOCANCEL or MB_DEFBUTTON2);
+    if Answer = IDCANCEL then begin
+      Result := 'Installation arrêtée : ' + Host + ' est encore en marche.';
+      Exit;
+    end;
+    if Answer = IDYES then begin
+      Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM "' + Host + '"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+      Sleep(1500);
+    end;
+    Host := HostStillRunning();
+  end;
+end;

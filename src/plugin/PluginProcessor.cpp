@@ -1,6 +1,7 @@
-// Diagnostic Musique EQ — plug-in processor (see PluginProcessor.h)
+// LAABAL — plug-in processor (see PluginProcessor.h)
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "HostSafe.h"
 
 static juce::String U(const char* s) { return juce::String::fromUTF8(s); }
 
@@ -92,6 +93,32 @@ deq::Params EqProcessor::currentParams() const {
     return p;
 }
 
+std::vector<std::pair<juce::String, float>> EqProcessor::presetValues(int i) const {
+    std::vector<std::pair<juce::String, float>> v;
+    const auto& q = eqPresets()[(size_t) juce::jlimit(0, (int) eqPresets().size() - 1, i)];
+    for (int b = 0; b < deq::kBands; ++b) {
+        const auto& d = kDefaults[b];
+        EqBand e { b, d.type, d.freq, 0, d.q, 0, -24, d.slope };
+        bool on = false;
+        for (auto& x : q.bands) if (x.band == b) { e = x; on = true; }
+        v.insert(v.end(), { { pid(b, "on"), on ? 1.0f : 0.0f }, { pid(b, "type"), (float) e.type }, { pid(b, "freq"), e.freq }, { pid(b, "gain"), e.gain },
+                            { pid(b, "q"), e.q }, { pid(b, "slope"), (float) e.slope }, { pid(b, "place"), 0.0f }, { pid(b, "dyn"), e.dyn }, { pid(b, "thr"), e.thr } });
+    }
+    v.push_back({ "out", 0.0f });
+    return v;
+}
+
+void EqProcessor::setCurrentProgram(int i) {
+    program = juce::jlimit(0, getNumPrograms() - 1, i);
+    for (auto& [id, x] : presetValues(program)) if (auto* p = apvts.getParameter(id)) p->setValueNotifyingHost(p->convertTo0to1(x));
+}
+
+bool EqProcessor::presetModified() const {
+    for (auto& [id, x] : presetValues(program))
+        if (auto* p = apvts.getParameter(id)) if (std::abs(p->getValue() - p->convertTo0to1(x)) > 0.002f) return true;
+    return false;
+}
+
 void EqProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     rate = sampleRate;
     engine.setParams(currentParams());
@@ -117,6 +144,7 @@ juce::AudioProcessorEditor* EqProcessor::createEditor() { return new EqEditor(*t
 
 void EqProcessor::getStateInformation(juce::MemoryBlock& dest) {
     auto state = apvts.copyState();
+    state.setProperty("program", program, nullptr);
     state.setProperty("selected", selectedBand.load(), nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary(*xml, dest);
 }
@@ -126,8 +154,12 @@ void EqProcessor::setStateInformation(const void* data, int size) {
         if (! xml->hasTagName(apvts.state.getType())) return;
         auto tree = juce::ValueTree::fromXml(*xml);
         selectedBand = juce::jlimit(0, deq::kBands - 1, (int) tree.getProperty("selected", 2));
+        program = juce::jlimit(0, getNumPrograms() - 1, (int) tree.getProperty("program", 0));
         apvts.replaceState(tree);
     }
 }
 
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new EqProcessor(); }
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
+    dm::keepModuleLoaded();         // see HostSafe.h
+    return new EqProcessor();
+}

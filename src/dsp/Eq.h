@@ -1,4 +1,4 @@
-// Diagnostic Musique EQ — the equaliser engine (pure C++, no framework).
+// LAABAL — the equaliser engine (pure C++, no framework).
 //
 // 8 bands. Each band is an analog-matched filter: poles by impulse invariance and zeros chosen so the
 // digital magnitude equals the analog prototype's at DC, at the band frequency and at Nyquist

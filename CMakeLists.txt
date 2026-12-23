@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(DiagnosticMusiqueEQ VERSION 1.0.0 LANGUAGES C CXX)
+project(DiagnosticMusiqueEQ VERSION 2.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -45,7 +45,15 @@ if (DEQ_BUILD_PLUGIN)
         GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
         GIT_TAG 8.0.4
         GIT_SHALLOW ON)
-    FetchContent_MakeAvailable(JUCE)
+    # JUCE is fetched, patched (see cmake/PatchJuce.cmake), then added
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/PatchJuce.cmake)
+    FetchContent_GetProperties(JUCE)
+    if (NOT juce_POPULATED)
+        FetchContent_Populate(JUCE)
+    endif()
+    dm_patch_juce("${juce_SOURCE_DIR}")
+    dm_patch_juce_window("${juce_SOURCE_DIR}")
+    add_subdirectory("${juce_SOURCE_DIR}" "${juce_BINARY_DIR}")
 
     set(DEQ_FORMATS VST3 Standalone)
     if (APPLE)
@@ -60,8 +68,8 @@ if (DEQ_BUILD_PLUGIN)
     endif()
 
     juce_add_plugin(DiagnosticEQ
-        PRODUCT_NAME "Diagnostic Musique EQ"
-        COMPANY_NAME "KoraVox Audio"
+        PRODUCT_NAME "Laabal"
+        COMPANY_NAME "Diagnostic Music"
         COMPANY_WEBSITE "https://github.com"
         BUNDLE_ID "com.koravox.diagnosticeq"
         PLUGIN_MANUFACTURER_CODE Krvx
@@ -81,7 +89,7 @@ if (DEQ_BUILD_PLUGIN)
     target_sources(DiagnosticEQ PRIVATE
         src/plugin/PluginProcessor.cpp
         src/plugin/PluginEditor.cpp
-        src/plugin/Updater.cpp)
+        src/plugin/Updater.cpp src/ui/Style.cpp)
 
     # the updater code is shared with Denoise: its DMD_* names are kept
     target_compile_definitions(DiagnosticEQ PUBLIC
@@ -121,7 +129,7 @@ if (DEQ_BUILD_PLUGIN)
 
         # the editor opened in-process, for a picture of the window
         juce_add_console_app(eq_uitest PRODUCT_NAME "Diagnostic EQ UI Test")
-        target_sources(eq_uitest PRIVATE tests/UiSnapshot.cpp src/plugin/PluginProcessor.cpp src/plugin/PluginEditor.cpp src/plugin/Updater.cpp)
+        target_sources(eq_uitest PRIVATE tests/UiSnapshot.cpp src/plugin/PluginProcessor.cpp src/plugin/PluginEditor.cpp src/plugin/Updater.cpp src/ui/Style.cpp)
         target_compile_definitions(eq_uitest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1
             DMD_VERSION="${DEQ_REPORTED_VERSION}" DMD_UPDATE_REPO="abdoulhamadywone-dot/kora-music" DMD_UPDATE_TAG_PREFIX="eq-v" DMD_UPDATE_NO_AUTOCHECK=1)
         if (MSVC)

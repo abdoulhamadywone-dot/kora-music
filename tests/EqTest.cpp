@@ -1,4 +1,4 @@
-// Diagnostic Musique EQ — engine tests: analog-matched accuracy, transparency, smoothness (no clicks),
+// LAABAL — engine tests: analog-matched accuracy, transparency, smoothness (no clicks),
 // dynamic bands, mid/side, solo, stability, CPU.
 #include "../src/dsp/Eq.h"
 #include <chrono>

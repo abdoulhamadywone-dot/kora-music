@@ -1,7 +1,8 @@
-// Diagnostic Musique EQ — plug-in processor: 8 analog-matched bands (see src/dsp/Eq.h), output, auto gain.
+// LAABAL (ex Diagnostic Musique EQ) — plug-in processor: 8 analog-matched bands (see src/dsp/Eq.h), output, auto gain.
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Eq.h"
+#include "Presets.h"
 
 class EqProcessor : public juce::AudioProcessor {
 public:
@@ -16,15 +17,17 @@ public:
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
-    const juce::String getName() const override { return "Diagnostic Musique EQ"; }
+    const juce::String getName() const override { return "Laabal"; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram(int) override {}
-    const juce::String getProgramName(int) override { return {}; }
+    int getNumPrograms() override { return (int) eqPresets().size(); }
+    int getCurrentProgram() override { return program; }
+    void setCurrentProgram(int) override;
+    const juce::String getProgramName(int i) override { return juce::String::fromUTF8(eqPresets()[(size_t) juce::jlimit(0, getNumPrograms() - 1, i)].name); }
+    bool presetModified() const;           // something was moved since the preset was chosen
+    int program = 0;
     void changeProgramName(int, const juce::String&) override {}
     void getStateInformation(juce::MemoryBlock&) override;
     void setStateInformation(const void*, int) override;
@@ -40,6 +43,7 @@ public:
     std::atomic<double> rate { 48000.0 };
 
 private:
+    std::vector<std::pair<juce::String, float>> presetValues(int i) const;
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     struct BandPtrs { std::atomic<float> *on, *type, *freq, *gain, *q, *slope, *place, *dyn, *thr; };
     BandPtrs bp[deq::kBands];

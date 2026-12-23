@@ -1,17 +1,13 @@
-﻿Diagnostic Musique EQ - égaliseur paramétrique
-Made By Diagnostic Music (Khus)
+﻿LAAƁAL — Diagnostic Music (Khus)
 
-Ce programme installe :
-- le plugin VST3 64 bits dans C:\Program Files\Common Files\VST3
-- le plugin VST3 32 bits dans C:\Program Files (x86)\Common Files\VST3 (Cubase 5 32 bits et autres hôtes 32 bits)
-- l'application autonome et le guide d'utilisation
+Égaliseur stéréo : 8 bandes, courbe à la souris, bandes dynamiques contre les
+sifflantes et les résonances, 26 préréglages par catégorie.
+« Laaɓal » : la propreté, la clarté, en pulaar.
 
-Dans Cubase : effet d'insert, catégorie EQ, fabricant KoraVox Audio.
+Il remplace "Diagnostic Musique EQ" 1.0 : vos anciens projets s'ouvrent avec
+le même réglage.
 
-Prise en main :
-- glissez les points de la courbe (fréquence et gain), molette = largeur (Q)
-- double-clic pour ajouter une bande, clic droit pour ses options
-- Alt + clic sur un point pour écouter la zone de la bande
-- Dynamique et Seuil : la bande n'agit que quand sa zone dépasse le seuil (sifflantes, résonances)
+Cet installeur copie le plugin VST3 en 64 bits ET en 32 bits (Cubase 5 compris).
+Dans Cubase : insert, catégorie "EQ", "Laabal".
 
-Fermez Cubase avant d'installer une mise à jour.
+Il fonctionne sans Internet (sauf pour signaler une nouvelle version).
