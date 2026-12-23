@@ -1,4 +1,8 @@
-## Potal 2.0.0
+## Potal 2.0.1
+
+- **Bulles d'aide** : la dernière ligne n'est plus coupée.
+
+### Version 2.0.0
 
 Le compresseur de Diagnostic Music (Khus) change de nom et devient complet. Il remplace « Diagnostic Musique Compresseur » 1.0 ; les anciens projets gardent leur réglage.
 
@@ -10,4 +14,4 @@ Le compresseur de Diagnostic Music (Khus) change de nom et devient complet. Il r
 - Aiguille GR / IN / OUT, stéréo liée ou séparée, Analogique 50 / 60 Hz, Mix, Gain auto, Adoucisseur.
 - Nouvelle façade en acier noir. Latence 4 ms, VST3 64 et 32 bits (Cubase 5 compris).
 
-**Installation Windows** : téléchargez `Diagnostic-Musique-Compresseur-2.0.0-Windows-Setup.exe` ci-dessous.
+**Installation Windows** : téléchargez `Diagnostic-Musique-Compresseur-2.0.1-Windows-Setup.exe` ci-dessous.
