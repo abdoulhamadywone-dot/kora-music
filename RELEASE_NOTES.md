@@ -1,4 +1,8 @@
-# Diagnostic Musique Denoise 1.2.1
+# Diagnostic Musique Denoise 1.2.2
+
+- **Bulles d'aide** : la dernière ligne n'est plus coupée.
+
+### Version 1.2.1
 
 - **Cubase ne se bloque plus quand on enlève l'effet** : l'effet n'attend plus la réponse d'Internet (recherche de mise à jour) pour partir, et plus rien n'est arrêté de force.
 - La fenêtre n'utilise plus la carte graphique, et l'effet reste en mémoire jusqu'à la fermeture de Cubase : rien ne peut plus manquer à Cubase au moment du retrait.
@@ -55,7 +59,7 @@ fenêtre au style KoraVox en gris anthracite.
 - Les projets 1.0 s'ouvrent tels quels ; les sons cochés et la liste des sons entendus sont enregistrés avec le
   projet.
 
-Installation : téléchargez `Diagnostic-Musique-Denoise-1.2.1-Windows-Setup.exe` (Windows) ou
+Installation : téléchargez `Diagnostic-Musique-Denoise-1.2.2-Windows-Setup.exe` (Windows) ou
 `Diagnostic-Musique-Denoise-1.1.0-macOS.pkg` (macOS) ci-dessous. Si la version 1.0 est installée, le plugin propose
 lui-même la mise à jour. Guide complet :
 https://github.com/abdoulhamadywone-dot/kora-music/blob/diagnostic-musique-denoise/docs/GUIDE.md
