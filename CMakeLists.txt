@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 
-# Diagnostic Musique Compresseur - compressor with a built-in softener
-project(DiagnosticMusiqueCompresseur VERSION 1.0.0 LANGUAGES C CXX)
+# Potal - compressor (three models, microphone characters, softener)
+project(DiagnosticMusiqueCompresseur VERSION 2.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -61,6 +61,7 @@ if (COMPR_BUILD_PLUGIN)
         FetchContent_Populate(JUCE)
     endif()
     dm_patch_juce("${juce_SOURCE_DIR}")
+    dm_patch_juce_window("${juce_SOURCE_DIR}")
     add_subdirectory("${juce_SOURCE_DIR}" "${juce_BINARY_DIR}")
 
     set(COMPR_FORMATS VST3 Standalone)
@@ -76,7 +77,7 @@ if (COMPR_BUILD_PLUGIN)
     endif()
 
     juce_add_plugin(DiagnosticCompresseur
-        PRODUCT_NAME "Diagnostic Musique Compresseur"
+        PRODUCT_NAME "Potal"
         COMPANY_NAME "Diagnostic Music"
         COMPANY_WEBSITE "https://github.com/abdoulhamadywone-dot/kora-music"
         BUNDLE_ID "com.diagnosticmusic.compresseur"
@@ -92,7 +93,7 @@ if (COMPR_BUILD_PLUGIN)
         COPY_PLUGIN_AFTER_BUILD FALSE
         VST3_CATEGORIES Fx Dynamics
         AU_MAIN_TYPE kAudioUnitType_Effect
-        DESCRIPTION "Vocal and mix compressor with a needle meter and a built-in softener")
+        DESCRIPTION "Compressor with three models, microphone characters and a built-in softener")
 
     target_sources(DiagnosticCompresseur PRIVATE
         src/plugin/PluginProcessor.cpp
@@ -132,6 +133,7 @@ if (COMPR_BUILD_PLUGIN)
             COMPR_VERSION="${COMPR_REPORTED_VERSION}"
             COMPR_UPDATE_REPO="abdoulhamadywone-dot/kora-music"
             COMPR_UPDATE_NO_AUTOCHECK=1
+            COMPR_UPDATE_TEST_URL="http://127.0.0.1:47831/"
             COMPR_UPDATE_NO_LAUNCH=1)
         if (MSVC)
             target_compile_options(compresseur_flowtest PRIVATE /utf-8)

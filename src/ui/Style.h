@@ -1,5 +1,5 @@
-// Diagnostic Musique Compresseur — the Diagnostic Music family look (brushed metal plates, screws, Sahel-style motifs,
-// raised machined 3D knobs), here in anodised bordeaux with gold.
+// POTAL — the Diagnostic Music family look (brushed metal plates, screws, Sahel-style motifs,
+// raised machined 3D knobs), here in black steel with an electric blue light.
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -23,15 +23,15 @@ const juce::Colour accent2  { 0xff3677d1 };   // deep blue
 const juce::Colour teal     { 0xff69c8bb };
 const juce::Colour red      { 0xffef6860 };
 const juce::Colour cream    { 0xfff2f7ff };
-// the Deesser has a sapphire blue anodised face: text engraved on the plates uses these light inks
+// dark steel face: text engraved on the plates uses these light inks
 // (screens, combo boxes and buttons stay dark and keep the light colours above)
-const juce::Colour plateHi  { 0xff2b5fa8 };
-const juce::Colour plateLo  { 0xff0e2650 };
+const juce::Colour plateHi  { 0xff54575c };
+const juce::Colour plateLo  { 0xff1c1e21 };
 const juce::Colour ink      { 0xffedf4ff };
-const juce::Colour inkSoft  { 0xffcbdcf4 };
-const juce::Colour inkDim   { 0xff93acd0 };
+const juce::Colour inkSoft  { 0xffd3d9e2 };
+const juce::Colour inkDim   { 0xff98a2b0 };
 const juce::Colour tealInk  { 0xff86dccd };
-const juce::Colour amberInk { 0xffa9d0ff };
+const juce::Colour amberInk { 0xff9ccaff };
 const juce::Colour redInk   { 0xffff8f80 };
 const juce::Colour plumInk  { 0xffe3b2ff };
 // one colour per band, warm to cool like a sunset over the river
@@ -55,7 +55,7 @@ void drawPlate(juce::Graphics&, juce::Rectangle<float> r, const juce::String& ti
                int titleH, float screwSeed, bool selected = false);
 // a dark glass screen
 void drawScreen(juce::Graphics&, juce::Rectangle<float> r);
-// the Deesser brand mark: a hiss that becomes a smooth wave
+// the brand mark: peaks that become even
 void drawBrandMark(juce::Graphics&, juce::Rectangle<float> r);
 // small ear icon for "Écoute"
 void drawEar(juce::Graphics&, juce::Rectangle<float> r, juce::Colour c);
@@ -84,7 +84,7 @@ void relabel(juce::ComboBox& box, const juce::StringArray& names);
 // knob with its name above and its value below, bound to a parameter
 class Knob : public juce::Component {
 public:
-    enum Size { Big, Small };
+    enum Size { Big, Small };       // Big: the two main knobs
     Knob(Size s = Big);
     void attach(juce::AudioProcessorValueTreeState& st, const juce::String& paramId);
     void setName(const juce::String& n) { label.setText(n, juce::dontSendNotification); }

@@ -1,7 +1,7 @@
-# Diagnostic Musique Compresseur lives on the "diagnostic-musique-compresseur" branch of the kora-music
+# Potal, the Diagnostic Music compressor, lives on the "diagnostic-musique-compresseur" branch of the kora-music
 # repository. Its releases are tagged "compresseur-v<VERSION>" and are never marked "latest", so the
 # KoraVox updater (which reads the latest release) and this plug-in's updater never mix.
-name: Diagnostic Musique Compresseur - build & installers
+name: Potal (compresseur) - build & installers
 
 on:
   push:
@@ -20,6 +20,7 @@ env:
 
 jobs:
   windows:
+    timeout-minutes: 60
     # 64-bit and 32-bit plugins (32-bit hosts such as Cubase 5 32 bits can only load a 32-bit plugin)
     name: Windows ${{ matrix.bits }}-bit (VST3)
     runs-on: windows-latest
@@ -56,7 +57,7 @@ jobs:
       - name: Single-file VST3 (works in every host, Cubase 5 included)
         shell: pwsh
         run: |
-          $dll = Get-ChildItem "build\DiagnosticCompresseur_artefacts\Release\VST3\Diagnostic Musique Compresseur.vst3\Contents" -Recurse -File -Filter "Diagnostic Musique Compresseur.vst3" | Select-Object -First 1
+          $dll = Get-ChildItem "build\DiagnosticCompresseur_artefacts\Release\VST3\Potal.vst3\Contents" -Recurse -File -Filter "Potal.vst3" | Select-Object -First 1
           if (-not $dll) { Write-Host "::error title=Packaging::plugin DLL not found"; exit 1 }
           New-Item -ItemType Directory -Force "out\plugins\${{ matrix.folder }}" | Out-Null
           Copy-Item $dll.FullName "out\plugins\${{ matrix.folder }}\DiagnosticCompresseur.vst3"
@@ -68,7 +69,7 @@ jobs:
           if ($machine -ne '${{ matrix.machine }}') { Write-Host "::error title=Packaging::wrong architecture $machine"; exit 1 }
           if ('${{ matrix.arch }}' -eq 'x64') {
             New-Item -ItemType Directory -Force out\standalone | Out-Null
-            Copy-Item "build\DiagnosticCompresseur_artefacts\Release\Standalone\Diagnostic Musique Compresseur.exe" out\standalone\
+            Copy-Item "build\DiagnosticCompresseur_artefacts\Release\Standalone\Potal.exe" out\standalone\
           }
 
       - name: Load the plugin like a DAW (${{ matrix.bits }}-bit host)
@@ -150,7 +151,7 @@ jobs:
           Copy-Item out\plugins\x64\DiagnosticCompresseur.vst3 "zip\VST3 64 bits\"
           Copy-Item out\plugins\x86\DiagnosticCompresseur.vst3 "zip\VST3 32 bits\"
           Set-Content -Encoding UTF8 zip\LISEZMOI.txt @"
-          Diagnostic Musique Compresseur - installation manuelle (sans installeur)
+          Potal (compresseur Diagnostic Music) - installation manuelle (sans installeur)
           VST3 64 bits\DiagnosticCompresseur.vst3 -> C:\Program Files\Common Files\VST3
           VST3 32 bits\DiagnosticCompresseur.vst3 -> C:\Program Files (x86)\Common Files\VST3
           (Cubase 32 bits, par exemple Cubase 5 32 bits, utilise la version 32 bits.)
@@ -186,8 +187,8 @@ jobs:
         run: |
           curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
           unzip -q pluginval.zip
-          codesign --force --deep --sign - "build/DiagnosticCompresseur_artefacts/Release/VST3/Diagnostic Musique Compresseur.vst3"
-          pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate-in-process --timeout-ms 600000 "build/DiagnosticCompresseur_artefacts/Release/VST3/Diagnostic Musique Compresseur.vst3"
+          codesign --force --deep --sign - "build/DiagnosticCompresseur_artefacts/Release/VST3/Potal.vst3"
+          pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate-in-process --timeout-ms 600000 "build/DiagnosticCompresseur_artefacts/Release/VST3/Potal.vst3"
 
       - name: Build pkg
         run: bash installer/macos/build_pkg.sh "${{ steps.ver.outputs.version }}" build/DiagnosticCompresseur_artefacts/Release dist
@@ -224,7 +225,7 @@ jobs:
       - name: Load the plugin like a DAW
         run: |
           host=$(find build -type f -perm -u+x -name compresseur_hosttest | head -1)
-          xvfb-run -a -s "-screen 0 1600x1000x24" "$host" "build/DiagnosticCompresseur_artefacts/Release/VST3/Diagnostic Musique Compresseur.vst3"
+          xvfb-run -a -s "-screen 0 1600x1000x24" "$host" "build/DiagnosticCompresseur_artefacts/Release/VST3/Potal.vst3"
 
       - name: Interface test (knobs, switches, size, snapshots)
         run: |
@@ -235,7 +236,7 @@ jobs:
         run: |
           curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
           unzip -q pluginval.zip
-          xvfb-run -a ./pluginval --strictness-level 5 --validate-in-process --timeout-ms 600000 "build/DiagnosticCompresseur_artefacts/Release/VST3/Diagnostic Musique Compresseur.vst3"
+          xvfb-run -a ./pluginval --strictness-level 5 --validate-in-process --timeout-ms 600000 "build/DiagnosticCompresseur_artefacts/Release/VST3/Potal.vst3"
 
       - name: Package
         run: |
@@ -276,7 +277,7 @@ jobs:
         with:
           tag_name: compresseur-v${{ steps.ver.outputs.version }}
           target_commitish: ${{ github.sha }}
-          name: Diagnostic Musique Compresseur ${{ steps.ver.outputs.version }}
+          name: Potal ${{ steps.ver.outputs.version }}
           # never "latest": that one is KoraVox's, read by the KoraVox updater
           make_latest: 'false'
           overwrite_files: true

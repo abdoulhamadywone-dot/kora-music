@@ -121,12 +121,12 @@ void drawPlate(juce::Graphics& g, juce::Rectangle<float> r, const juce::String& 
                int titleH, float seed, bool selected) {
     r = r.reduced(0.5f);
     const float rad = 10.0f;
-    // sapphire anodised aluminium, lit from the top left
+    // black anodised steel, lit from the top left
     g.setColour(juce::Colours::black.withAlpha(0.28f));
     g.fillRoundedRectangle(r.translated(0, 2.0f), rad);
     juce::ColourGradient gr(colours::plateHi, r.getX(), r.getY(), colours::plateLo, r.getRight(), r.getBottom(), false);
-    gr.addColour(0.10, juce::Colour(0xff265596));
-    gr.addColour(0.62, juce::Colour(0xff193f74));
+    gr.addColour(0.10, juce::Colour(0xff484b50));
+    gr.addColour(0.62, juce::Colour(0xff303236));
     g.setGradientFill(gr);
     g.fillRoundedRectangle(r, rad);
     g.setTiledImageFill(brushedLightTexture(), 0, 0, 1.0f);
@@ -139,9 +139,9 @@ void drawPlate(juce::Graphics& g, juce::Rectangle<float> r, const juce::String& 
     g.fillRoundedRectangle(r, rad);
     g.setColour(juce::Colours::white.withAlpha(0.28f));
     g.drawLine(r.getX() + rad, r.getY() + 1.0f, r.getRight() - rad, r.getY() + 1.0f, 1.0f);
-    g.setColour(juce::Colour(0xff06142c));
+    g.setColour(juce::Colour(0xff0b0c0e));
     g.drawLine(r.getX() + rad, r.getBottom() - 1.0f, r.getRight() - rad, r.getBottom() - 1.0f, 1.0f);
-    g.setColour(selected ? colours::amberInk.withAlpha(0.9f) : juce::Colour(0xff051126));
+    g.setColour(selected ? colours::amberInk.withAlpha(0.9f) : juce::Colour(0xff08090a));
     g.drawRoundedRectangle(r, rad, selected ? 1.6f : 1.0f);
 
     if (titleH > 0) {
@@ -179,12 +179,12 @@ void drawScreen(juce::Graphics& g, juce::Rectangle<float> r) {
     // bezel
     g.setColour(juce::Colours::black.withAlpha(0.25f));
     g.fillRoundedRectangle(r.translated(0, 2.0f), rad);
-    juce::ColourGradient bez(juce::Colour(0xff234f8a), r.getX(), r.getY(), juce::Colour(0xff0c2245), r.getX(), r.getBottom(), false);
+    juce::ColourGradient bez(juce::Colour(0xff44474c), r.getX(), r.getY(), juce::Colour(0xff17191c), r.getX(), r.getBottom(), false);
     g.setGradientFill(bez);
     g.fillRoundedRectangle(r, rad);
     g.setTiledImageFill(brushedLightTexture(), 0, 0, 1.0f);
     g.fillRoundedRectangle(r, rad);
-    g.setColour(juce::Colour(0xff051126));
+    g.setColour(juce::Colour(0xff08090a));
     g.drawRoundedRectangle(r.reduced(0.5f), rad, 1.0f);
     const auto glass = r.reduced(6.0f);
     juce::ColourGradient gl(juce::Colour(0xff15191a), glass.getX(), glass.getY(), juce::Colour(0xff0b0d0e), glass.getX(), glass.getBottom(), false);
@@ -195,7 +195,7 @@ void drawScreen(juce::Graphics& g, juce::Rectangle<float> r) {
 }
 
 void drawBrandMark(juce::Graphics& g, juce::Rectangle<float> r) {
-    // a wave with tall peaks that becomes even: the compressor
+    // peaks that become even: "potal"
     const float x = r.getX(), w = r.getWidth(), cy = r.getCentreY(), h = r.getHeight();
     const int n = 13;
     for (int i = 0; i < n; ++i) {
@@ -263,7 +263,7 @@ void LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int w, int h
     const float ringR = r * 0.90f, ringW = std::max(2.0f, r * 0.12f);
     juce::Path track;
     track.addCentredArc(c.x, c.y, ringR, ringR, 0.0f, start, end, true);
-    g.setColour(juce::Colour(0xff06152f));
+    g.setColour(juce::Colour(0xff0d0f12));
     g.strokePath(track, juce::PathStrokeType(ringW, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
     g.setColour(juce::Colours::black.withAlpha(0.10f));
     g.strokePath(track, juce::PathStrokeType(1.0f, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
@@ -494,7 +494,7 @@ void LookAndFeel::drawTooltip(juce::Graphics& g, const juce::String& text, int w
     auto r = juce::Rectangle<float>(0, 0, (float) width, (float) height);
     g.setColour(juce::Colour(0xff2a2c2e));
     g.fillRoundedRectangle(r, 5.0f);
-    g.setColour(juce::Colour(0xff365c94));
+    g.setColour(juce::Colour(0xff4b5563));
     g.drawRoundedRectangle(r.reduced(0.5f), 5.0f, 1.0f);
     juce::AttributedString s;
     s.append(text, font(13.0f), colours::text);

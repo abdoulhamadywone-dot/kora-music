@@ -1,6 +1,7 @@
-// Diagnostic Musique Compresseur — plug-in processor
+// POTAL — plug-in processor
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "HostSafe.h"
 
 #ifndef COMPR_VERSION
 #define COMPR_VERSION "0.0.0"
@@ -8,39 +9,91 @@
 
 static juce::String U(const char* s) { return juce::String::fromUTF8(s); }
 
-const std::vector<Preset>& presets() {
-    static const std::vector<Preset> list = {      //  comp  ratio  att    rel   mix   soft
-        { "Voix naturelle",            0.45f, 1,  8.0f, 120.0f, 1.0f, 0.40f },
-        { "Voix chantée douce",        0.42f, 0, 15.0f, 180.0f, 1.0f, 0.55f },
-        { "Voix rap devant",           0.60f, 1,  3.0f,  80.0f, 1.0f, 0.45f },
-        { "Voix agressive à calmer",   0.55f, 1,  2.0f, 100.0f, 1.0f, 0.85f },
-        { "Chœurs collés",             0.62f, 1,  5.0f, 200.0f, 1.0f, 0.60f },
-        { "Parallèle (énergie)",       0.80f, 2,  1.0f,  90.0f, 0.4f, 0.35f },
-        { "Batterie punch",            0.50f, 1, 28.0f,  70.0f, 1.0f, 0.15f },
-        { "Basse stable",              0.60f, 1, 12.0f, 150.0f, 1.0f, 0.00f },
-        { "Morceau entier (colle)",    0.32f, 0, 30.0f, 200.0f, 1.0f, 0.30f },
-        { "Adoucisseur seul",          0.00f, 0, 10.0f, 120.0f, 1.0f, 0.60f },
-    };
-    return list;
+// ============================================================================ presets
+CompProcessor::Values CompProcessor::factoryValues(int i) {
+    const auto& q = comp::kPresets[juce::jlimit(0, comp::kNumPresets - 1, i)];
+    Values v { { ids::on, 1.0f }, { ids::model, (float) q.model }, { ids::mix, q.mix }, { ids::out, 0.0f }, { ids::autoGain, 1.0f },
+               { ids::softOn, q.soft >= 0 ? 1.0f : 0.0f }, { ids::soft, juce::jmax(0.0f, q.soft) }, { ids::listen, 0.0f },
+               { ids::micOn, q.mic >= 0 ? 1.0f : 0.0f }, { ids::proximity, 0.0f } };
+    if (q.mic >= 0) { v.push_back({ ids::mic, (float) q.mic }); v.push_back({ ids::micAmount, q.micAmt }); }
+    if (q.model == comp::Lampe) {
+        v.push_back({ ids::peakRed, q.main }); v.push_back({ ids::limit, (float) q.sub }); v.push_back({ ids::hiFreq, q.att });
+    } else if (q.model == comp::Transistor) {
+        v.push_back({ ids::input, q.main }); v.push_back({ ids::fetRatio, (float) q.sub }); v.push_back({ ids::fetAttack, q.att });
+        v.push_back({ ids::fetRelease, q.rel }); v.push_back({ ids::blue, q.blue ? 1.0f : 0.0f });
+    } else {
+        v.push_back({ ids::amount, q.main }); v.push_back({ ids::ratio, (float) q.sub }); v.push_back({ ids::attack, q.att }); v.push_back({ ids::release, q.rel });
+    }
+    return v;
+}
+
+void CompProcessor::applyValues(const Values& v) {
+    for (auto& [id, x] : v) if (auto* prm = apvts.getParameter(id)) prm->setValueNotifyingHost(prm->convertTo0to1(x));
 }
 
 void CompProcessor::setCurrentProgram(int i) {
     program = juce::jlimit(0, getNumPrograms() - 1, i);
-    const auto& q = presets()[(size_t) program];
-    auto set = [this](const char* id, float v) { if (auto* prm = apvts.getParameter(id)) prm->setValueNotifyingHost(prm->convertTo0to1(v)); };
-    set(ids::on, 1); set(ids::amount, q.comp); set(ids::ratio, (float) q.ratio); set(ids::attack, q.attack); set(ids::release, q.release);
-    set(ids::mix, q.mix); set(ids::out, 0); set(ids::autoGain, 1); set(ids::softOn, 1); set(ids::soft, q.soft); set(ids::listen, 0);
+    userPreset.clear();
+    reference = factoryValues(program);
+    applyValues(reference);
 }
 
 bool CompProcessor::presetModified() const {
-    const auto& q = presets()[(size_t) program];
-    auto differs = [this](const char* id, float v) {
-        auto* prm = apvts.getParameter(id);
-        return prm != nullptr && std::abs(prm->getValue() - prm->convertTo0to1(v)) > 0.004f;
-    };
-    return differs(ids::on, 1) || differs(ids::amount, q.comp) || differs(ids::ratio, (float) q.ratio) || differs(ids::attack, q.attack)
-        || differs(ids::release, q.release) || differs(ids::mix, q.mix) || differs(ids::out, 0) || differs(ids::autoGain, 1)
-        || differs(ids::softOn, 1) || differs(ids::soft, q.soft);
+    for (auto& [id, x] : reference)
+        if (auto* prm = apvts.getParameter(id))
+            if (id != ids::listen && std::abs(prm->getValue() - prm->convertTo0to1(x)) > 0.004f) return true;
+    return false;
+}
+
+juce::String CompProcessor::presetName() const {
+    return userPreset.isNotEmpty() ? userPreset : U(comp::kPresets[juce::jlimit(0, comp::kNumPresets - 1, program)].name);
+}
+
+juce::File CompProcessor::userPresetFolder() { return defaultLayoutFile().getSiblingFile(U("Mes préréglages")); }
+
+juce::StringArray CompProcessor::userPresets() {
+    juce::StringArray n;
+    for (auto& f : userPresetFolder().findChildFiles(juce::File::findFiles, false, "*.potal")) n.add(f.getFileNameWithoutExtension());
+    n.sortNatural();
+    return n;
+}
+
+bool CompProcessor::saveUserPreset(const juce::String& wanted) {
+    const auto name = juce::File::createLegalFileName(wanted.trim()).substring(0, 40).trim();
+    if (name.isEmpty()) return false;
+    juce::XmlElement xml("POTAL");
+    xml.setAttribute("version", COMPR_VERSION);
+    Values v;
+    for (auto* prm : getParameters())
+        if (auto* r = dynamic_cast<juce::RangedAudioParameter*>(prm))
+            if (r->paramID != ids::cal && r->paramID != ids::listen && ! r->paramID.startsWith("corr")) {      // level and microphone of the voice belong to the project
+                const float x = r->convertFrom0to1(r->getValue());
+                v.push_back({ r->paramID, x });
+                auto* e = xml.createNewChildElement("P");
+                e->setAttribute("id", r->paramID);
+                e->setAttribute("v", (double) x);
+            }
+    if (!userPresetFolder().createDirectory() || !xml.writeTo(userPresetFolder().getChildFile(name + ".potal"))) return false;
+    userPreset = name;
+    reference = v;
+    return true;
+}
+
+CompProcessor::Values CompProcessor::readUserPreset(const juce::String& name) {
+    Values v;
+    if (auto xml = juce::parseXML(userPresetFolder().getChildFile(name + ".potal")))
+        if (xml->hasTagName("POTAL"))
+            for (auto* e : xml->getChildIterator()) v.push_back({ e->getStringAttribute("id"), (float) e->getDoubleAttribute("v") });
+    return v;
+}
+
+bool CompProcessor::loadUserPreset(const juce::String& name) {
+    auto v = readUserPreset(name);
+    if (v.empty()) return false;
+    userPreset = name;
+    reference = v;
+    applyValues(reference);
+    return true;
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout CompProcessor::createLayout() {
@@ -68,6 +121,31 @@ juce::AudioProcessorValueTreeState::ParameterLayout CompProcessor::createLayout(
     l.add(std::make_unique<APB>(juce::ParameterID { ids::softOn, 1 }, "Adoucisseur actif", true));
     pf(ids::soft, "Adoucisseur", NR(0.0f, 1.0f, 0.01f), 0.4f, pct);
     l.add(std::make_unique<APB>(juce::ParameterID { ids::listen, 1 }, U("Écoute"), false));
+    // 2.0
+    auto num = [](float v, int) { return juce::String(v, 0); };
+    auto speed = [](float v, int) { return juce::String(v, 1); };
+    auto pb = [&](const char* id, const juce::String& n, bool d) { l.add(std::make_unique<APB>(juce::ParameterID { id, 1 }, n, d)); };
+    auto pc = [&](const char* id, const juce::String& n, juce::StringArray a, int d) { l.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID { id, 1 }, n, a, d)); };
+    juce::StringArray micNames;
+    for (auto& m : comp::mics) micNames.add(U(m.name));
+    pc(ids::model, U("Modèle"), { "Lampe", "Transistor", "Moderne" }, 1);
+    pf(ids::peakRed, U("Réduction (Lampe)"), NR(0.0f, 100.0f, 0.5f), 40.0f, num);
+    pb(ids::limit, "Limiteur (Lampe)", false);
+    pf(ids::hiFreq, "HF (Lampe)", NR(0.0f, 1.0f, 0.01f), 0.2f, pct);
+    pf(ids::input, U("Entrée (Transistor)"), NR(-12.0f, 36.0f, 0.1f), 6.0f, db);
+    pc(ids::fetRatio, "Ratio (Transistor)", { "4", "8", "12", "20", "ALL" }, 0);
+    pf(ids::fetAttack, "Attaque (Transistor)", NR(1.0f, 7.0f, 0.1f), 3.0f, speed);
+    pf(ids::fetRelease, U("Relâche (Transistor)"), NR(1.0f, 7.0f, 0.1f), 5.0f, speed);
+    pb(ids::blue, U("Révision bleue"), false);
+    pb(ids::link, U("Stéréo liée"), true);
+    pc(ids::hum, "Analogique", { "OFF", "50 Hz", "60 Hz" }, 0);
+    pf(ids::cal, "Calage du niveau", NR(-24.0f, 36.0f, 0.1f), 0.0f, db);
+    pb(ids::micOn, "Micro actif", false);
+    pc(ids::mic, "Micro voulu", micNames, 0);
+    static const char* corrNames[] = { "graves", "bas-médiums", "présence", "aigus" };
+    for (int i = 0; i < 4; ++i) pf(ids::corr[i], U("Correction ") + U(corrNames[i]), NR(-12.0f, 12.0f, 0.1f), 0.0f, db);
+    pf(ids::micAmount, "Dosage micro", NR(0.0f, 1.0f, 0.01f), 1.0f, pct);
+    pf(ids::proximity, U("Proximité"), NR(-1.0f, 1.0f, 0.01f), 0.0f, [](float v, int) { return std::abs(v) < 0.005f ? juce::String("0") : (v > 0 ? "+" : "") + juce::String(juce::roundToInt(v * 100)); });
     return l;
 }
 
@@ -75,6 +153,7 @@ CompProcessor::CompProcessor()
     : AudioProcessor(BusesProperties().withInput("Input", juce::AudioChannelSet::stereo(), true)
                                       .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts(*this, nullptr, "COMPRESSEUR", createLayout()) {
+    reference = factoryValues(0);
     engine.prepare(48000.0, 512);
     setLatencySamples(engine.latencySamples());
 }
@@ -113,6 +192,24 @@ void CompProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     p.softOn = P(ids::softOn) > 0.5f;
     p.soft = P(ids::soft);
     p.listen = P(ids::listen) > 0.5f;
+    auto I = [&](const char* id) { return juce::roundToInt(P(id)); };
+    p.model = juce::jlimit(0, 2, I(ids::model));
+    p.peakRed = P(ids::peakRed);
+    p.limiter = P(ids::limit) > 0.5f;
+    p.hiFreq = P(ids::hiFreq);
+    p.inputDb = P(ids::input);
+    p.fetRatio = juce::jlimit(0, 4, I(ids::fetRatio));
+    p.fetAttack = P(ids::fetAttack);
+    p.fetRelease = P(ids::fetRelease);
+    p.blue = P(ids::blue) > 0.5f;
+    p.link = P(ids::link) > 0.5f;
+    p.hum = I(ids::hum);
+    p.calDb = P(ids::cal);
+    p.micOn = P(ids::micOn) > 0.5f;
+    p.mic = juce::jlimit(0, comp::kMics - 1, I(ids::mic));
+    for (int i = 0; i < 4; ++i) p.corr[i] = P(ids::corr[i]);
+    p.micAmount = P(ids::micAmount);
+    p.proximity = P(ids::proximity);
     const float* ins[2] = { buffer.getReadPointer(0), buffer.getReadPointer(numIn > 1 ? 1 : 0) };
     float* outs[2] = { buffer.getWritePointer(0), buffer.getWritePointer(numOut > 1 ? 1 : 0) };
     // the engine reads a sample before writing it, so it can work in place
@@ -129,6 +226,9 @@ void CompProcessor::getStateInformation(juce::MemoryBlock& destData) {
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
     xml->setAttribute("program", program);
     xml->setAttribute("version", COMPR_VERSION);
+    xml->setAttribute("userPreset", userPreset);
+    xml->setAttribute("meter", meterMode);
+    xml->setAttribute("micVerdict", micVerdict);
     if (uiLayout.isNotEmpty()) xml->setAttribute("uiLayout", uiLayout);
     copyXmlToBinary(*xml, destData);
 }
@@ -137,7 +237,15 @@ void CompProcessor::setStateInformation(const void* data, int sizeInBytes) {
     std::unique_ptr<juce::XmlElement> xml(getXmlFromBinary(data, sizeInBytes));
     if (xml && xml->hasTagName(apvts.state.getType())) {
         program = juce::jlimit(0, getNumPrograms() - 1, xml->getIntAttribute("program", 0));
+        userPreset = xml->getStringAttribute("userPreset");
+        micVerdict = juce::jlimit(-1, (int) comp::Muddy, xml->getIntAttribute("micVerdict", -1));
+        meterMode = juce::jlimit(0, 2, xml->getIntAttribute("meter", 0));
         apvts.replaceState(juce::ValueTree::fromXml(*xml));
+        if (xml->getChildByAttribute("id", ids::model) == nullptr) {         // saved by version 1: same sound as before
+            program = 0;
+            if (auto* m = apvts.getParameter(ids::model)) m->setValueNotifyingHost(m->convertTo0to1((float) comp::Moderne));
+        }
+        reference = userPreset.isNotEmpty() ? readUserPreset(userPreset) : factoryValues(program);
         const auto layout = xml->getStringAttribute("uiLayout");
         if (layout.isNotEmpty()) {
             juce::MessageManager::callAsync([safe = juce::WeakReference<CompProcessor>(this), layout] {
@@ -149,4 +257,7 @@ void CompProcessor::setStateInformation(const void* data, int sizeInBytes) {
 
 juce::AudioProcessorEditor* CompProcessor::createEditor() { return new CompEditor(*this); }
 
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new CompProcessor(); }
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
+    dm::keepModuleLoaded();         // see HostSafe.h
+    return new CompProcessor();
+}

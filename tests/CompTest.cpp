@@ -1,7 +1,8 @@
-// Diagnostic Musique Compresseur — DSP tests (developer / CI tool, not shipped).
+// POTAL — DSP tests (developer / CI tool, not shipped).
 //   compresseur_tests [output folder] [voice.wav]
 #include "../src/dsp/Comp.h"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -180,26 +181,27 @@ int main(int argc, char** argv) {
     const Take take = makeTake(0.5f);
     const auto& x = take.x;
 
+    auto modern = [] { Params p; p.model = comp::Moderne; return p; };
     std::printf("[neutre]\n");
     {
-        Params p; p.compOn = false; p.softOn = false;
+        Params p = modern(); p.compOn = false; p.softOn = false;
         Out o = run(x, p);
         float e = 0; for (size_t i = 0; i < x.size(); ++i) e = std::max(e, std::fabs(o.l[i] - x[i]));
         CHECK(e < 1e-5f, "all off: untouched (%.1e)", e);
         CHECK(o.latency < (int) (0.006 * sr), "latency %.1f ms", 1000.0 * o.latency / sr);
     }
-    std::printf("[compression]\n");
+    std::printf("[moderne]\n");
     const auto st = steps();
     for (float ratio : { 2.0f, 4.0f, 8.0f, 20.0f }) {
-        Params p; p.softOn = false; p.autoGain = false; p.amount = 0.6f; p.ratio = ratio;
+        Params p = modern(); p.softOn = false; p.autoGain = false; p.amount = 0.6f; p.ratio = ratio;
         Out o = run(st, p);
-        const float got = rms(st, 1.7, 1.95) - rms(o.l, 1.7, 1.95), want = comp::reductionDb(-6.02f, comp::thresholdDb(0.6f), ratio);
+        const float got = rms(st, 1.7, 1.95) - rms(o.l, 1.7, 1.95), want = comp::reductionDb(-6.02f, comp::curveOf(p));
         CHECK(std::fabs(got - want) < 0.5f, "ratio %.0f:1 takes %.1f dB (curve: %.1f dB)", ratio, got, want);
         const float after = rms(st, 3.2, 3.45) - rms(o.l, 3.2, 3.45);
-        CHECK(std::fabs(after - comp::reductionDb(-26.02f, comp::thresholdDb(0.6f), ratio)) < 0.5f, "  and lets go afterwards");
+        CHECK(std::fabs(after - comp::reductionDb(-26.02f, comp::curveOf(p))) < 0.5f, "  and lets go afterwards");
     }
     {
-        Params f; f.softOn = false; f.autoGain = false; f.amount = 0.6f; f.attackMs = 0.5f;
+        Params f = modern(); f.softOn = false; f.autoGain = false; f.amount = 0.6f; f.attackMs = 0.5f;
         Params s = f; s.attackMs = 30.0f;
         const float a = rms(run(st, f).l, 1.002, 1.012), b = rms(run(st, s).l, 1.002, 1.012);
         CHECK(b > a + 3.0f, "a slow attack lets the punch through (%+.1f dB)", b - a);
@@ -207,7 +209,7 @@ int main(int argc, char** argv) {
         for (double hz : { 100.0, 1000.0 }) {
             std::vector<float> tone((size_t) (2 * sr));
             for (size_t i = 0; i < tone.size(); ++i) tone[i] = 0.5f * (float) std::sin(2 * 3.14159265358979 * hz * (double) i / sr);
-            Params d; d.softOn = false; d.autoGain = false;
+            Params d = modern(); d.softOn = false; d.autoGain = false;
             const auto y = run(tone, d).l;
             const size_t i0 = (size_t) sr, len = (size_t) (0.5 * sr);
             double c = 0, q = 0, e = 0;
@@ -222,7 +224,7 @@ int main(int argc, char** argv) {
         CHECK(e < 1e-4f, "Mix 0 %%: the original (%.1e)", e);
     }
     {
-        Params p; Out a = run(x, p, 0), b = run(x, p, 64);
+        Params p = modern(); Out a = run(x, p, 0), b = run(x, p, 64);
         float e = 0; for (size_t i = 0; i < x.size(); ++i) e = std::max(e, std::fabs(a.l[i] - b.l[i]));
         CHECK(e < 1e-5f, "same result at any block size (%.1e)", e);
         std::vector<float> loud(x.size());
@@ -231,9 +233,125 @@ int main(int argc, char** argv) {
         const float pk = peak(run(loud, p).l);
         CHECK(std::isfinite(pk) && pk <= 1.0f, "everything pushed: never above 0 dB (%.3f)", pk);
     }
+    std::printf("[lampe]\n");
+    {
+        Params p; p.model = comp::Lampe; p.softOn = false; p.autoGain = false; p.peakRed = 50;
+        std::vector<float> t((size_t) (9 * sr));               // loud 0.3 s or 4 s, then soft
+        auto rel = [&](double loud) {
+            for (size_t i = 0; i < t.size(); ++i) { const double at = (double) i / sr; t[i] = (float) ((at > 0.5 && at < 0.5 + loud ? 0.5 : 0.01) * std::sin(2 * 3.14159265358979 * 1000 * at)); }
+            const auto y = run(t, p).l;
+            auto gr = [&](double at) { return rms(t, at, at + 0.02) - rms(y, at, at + 0.02); };
+            const double e = 0.5 + loud;
+            const float full = gr(e - 0.03);
+            std::printf("  after %.1f s loud (%.1f dB): left %.0f %% at 0.15 s, %.0f %% at 1 s, %.0f %% at 4 s\n", loud, full, 100 * gr(e + 0.15) / full, 100 * gr(e + 1) / full, 100 * gr(e + 4) / full);
+            return std::array<float, 4> { full, gr(e + 0.15) / full, gr(e + 1) / full, gr(e + 4) / full };
+        };
+        const auto a = rel(0.3), b = rel(4.0);
+        CHECK(b[1] > 0.35f && b[1] < 0.65f, "half of the release is quick");
+        CHECK(b[2] > a[2] + 0.1f && b[3] < 0.25f, "the second half is slow, slower after a long compression");
+        Params l = p; l.limiter = true;
+        CHECK(comp::reductionDb(-6, comp::curveOf(l)) > comp::reductionDb(-6, comp::curveOf(p)) + 3, "LIMITEUR holds more than COMPRESSEUR");
+        Params h = p; h.hiFreq = 1;
+        std::vector<float> hi((size_t) sr); for (size_t i = 0; i < hi.size(); ++i) hi[i] = 0.2f * (float) std::sin(2 * 3.14159265358979 * 8000.0 * (double) i / sr);
+        CHECK(run(hi, h).maxGr > run(hi, p).maxGr + 3, "HF makes it listen to the treble");
+    }
+    std::printf("[transistor]\n");
+    {
+        float last = 0;
+        static const char* ratioName[] = { "4", "8", "12", "20", "ALL" };
+        for (int r = 0; r < 5; ++r) {
+            Params p; p.softOn = false; p.autoGain = false; p.inputDb = 16; p.fetRatio = r; p.fetAttack = 7;
+            const float gr = run(st, p).maxGr;
+            CHECK(gr > last && gr < 30, "ratio %s: %.1f dB", ratioName[r], gr);
+            last = gr - (r == 3 ? 3.0f : 0.0f);
+        }
+        CHECK(std::fabs(comp::fetAttackMs(1) - 0.8f) < 0.01f && std::fabs(comp::fetAttackMs(7) - 0.02f) < 0.001f && std::fabs(comp::fetReleaseMs(7) - 50) < 1, "attack 800 to 20 us, release 1100 to 50 ms");
+        // colour: blue more than black, 2nd / 3rd harmonics, and no aliasing
+        auto lines = [&](bool blue, double hz, bool alias) {
+            std::vector<float> t((size_t) (2 * sr));
+            for (size_t i = 0; i < t.size(); ++i) t[i] = 0.4f * (float) std::sin(2 * 3.14159265358979 * hz * (double) i / sr);
+            Params p; p.softOn = false; p.blue = blue; p.inputDb = 6; p.fetRelease = 1;
+            const auto y = run(t, p).l;
+            double all = 0, harm = 0;
+            const size_t i0 = (size_t) sr, len = (size_t) (0.5 * sr);
+            for (size_t i = i0; i < i0 + len; ++i) all += (double) y[i] * y[i];
+            double f0 = 0;
+            for (int h = 1; h * hz < sr / 2; ++h) {
+                double c = 0, q = 0;
+                for (size_t i = i0; i < i0 + len; ++i) { const double w = 2 * 3.14159265358979 * hz * h * (double) i / sr; c += y[i] * std::cos(w); q += y[i] * std::sin(w); }
+                const double e = (c * c + q * q) * 2.0 / (double) len;
+                if (h == 1) f0 = e; else harm += e;
+            }
+            return 10 * std::log10(std::max(1e-13, alias ? all - f0 - harm : harm) / f0);
+        };
+        const double bl = lines(true, 440, false), bk = lines(false, 440, false);
+        CHECK(bl > bk + 6 && bl < -28, "harmonics: blue %.0f dB, black %.0f dB", bl, bk);
+        const double al = std::max({ lines(true, 5000, true), lines(true, 9000, true), lines(true, 11000, true) });
+        CHECK(al < -75, "no aliasing at 5, 9 and 11 kHz (%.0f dB)", al);
+        Params c; c.softOn = false; Params q = c; q.calDb = 14;
+        std::vector<float> quiet(x.size()); for (size_t i = 0; i < x.size(); ++i) quiet[i] = 0.1995f * x[i];
+        CHECK(std::fabs(run(quiet, q).maxGr - run(x, c).maxGr) < 0.5f, "CALER: a voice 14 dB lower is compressed the same");
+        // stereo: linked keeps the image, unlinked treats each side alone
+        std::vector<float> z(x.size(), 0.0f);
+        Engine e; e.prepare(sr, 1024); Params sp; sp.softOn = false; sp.autoGain = false; sp.inputDb = 15;
+        for (bool link : { true, false }) {
+            e.reset(); sp.link = link;
+            std::vector<float> L = st, R(st.size()); for (size_t i = 0; i < R.size(); ++i) R[i] = 0.25f * st[i];
+            for (size_t i = 0; i + 512 <= L.size(); i += 512) { const float* in[2] = { L.data() + i, R.data() + i }; float* ou[2] = { L.data() + i, R.data() + i }; e.process(in, 2, ou, 2, 512, sp); }
+            const float diff = rms(L, 1.5, 1.9) - rms(R, 1.5, 1.9);
+            CHECK(link ? std::fabs(diff - 12.04f) < 0.3f : diff < 8.0f, link ? "stereo link: the image does not move (%.1f dB)" : "unlinked: each side on its own (%.1f dB)", diff);
+        }
+    }
+    std::printf("[micros]\n");
+    for (int m = 0; m < comp::kMics; ++m) {
+        Params p; p.compOn = false; p.softOn = false; p.micOn = true; p.mic = m;
+        std::vector<float> imp(65536, 0.0f); imp[1000] = 0.01f;
+        const auto y = run(imp, p).l;
+        float worst = 0, lo = 0, hi = 0;
+        for (float hz : { 80.0f, 200.0f, 1000.0f, 3000.0f, 5000.0f, 8000.0f, 12000.0f }) {
+            double c = 0, q = 0;
+            for (size_t i = 0; i < y.size(); ++i) { const double w = 2 * 3.14159265358979 * hz * (double) i / sr; c += y[i] * std::cos(w); q += y[i] * std::sin(w); }
+            const float d = 20.0f * (float) std::log10(std::sqrt(c * c + q * q) / 0.01), w = comp::micCurveDb(p, hz, (float) sr);
+            worst = std::max(worst, std::fabs(d - w));
+            if (hz == 80.0f) lo = w;
+            if (hz == 12000.0f) hi = w;
+        }
+        CHECK(worst < 0.35f, "%-22s 80 Hz %+.1f dB, 12 kHz %+.1f dB (as drawn within %.2f dB)", comp::mics[m].name, lo, hi, worst);
+    }
+    std::printf("[micro de l'utilisateur]\n");
+    {
+        // a studio-balanced buzz, then the same through a cheap harsh microphone and a dull one
+        auto measure = [](const std::vector<float>& v, float* d, float& secs) {
+            Engine e; e.prepare(sr, 256); e.learn = true; Params p;
+            std::vector<float> l(256), r(256);
+            for (size_t i = 0; i + 256 <= v.size(); i += 256) { const float* in[1] = { &v[i] }; float* o[2] = { l.data(), r.data() }; e.process(in, 1, o, 2, 256, p); }
+            for (size_t b = 0; b < 5; ++b) d[b] = e.learnDb[b].load();
+            secs = e.learnSeconds.load();
+        };
+        std::vector<float> voice((size_t) (4 * sr));
+        for (size_t i = 0; i < voice.size(); ++i) {
+            const double t = (double) i / sr;
+            double v = 0;
+            for (int h = 1; h * 150.0 < 15000; ++h) v += std::pow(10.0, -(h * 150.0 < 1000 ? 2.0 * std::log2(h) : 6.5 * std::log2(h * 0.15) + 5.5) / 20.0) * std::sin(2 * 3.14159265358979 * 150.0 * h * t + h * h);
+            voice[i] = std::fmod(t, 1.0) < 0.8 ? 0.03f * (float) v : 0.0f;
+        }
+        auto through = [&](float air, float pres, float low) {
+            dees::Svf a, b, c; auto y = voice;
+            const auto ca = dees::Svf::highShelf(7000, 0.7f, air, (float) sr), cb = dees::Svf::bell(3500, 0.7f, pres, (float) sr), cc = dees::Svf::bell(120, 0.6f, low, (float) sr);
+            for (auto& q : y) q = c.process(b.process(a.process(q, ca), cb), cc);
+            return y;
+        };
+        struct Case { const char* name; float air, pres, low; comp::Verdict v; };
+        for (auto q : { Case { "good microphone", 0, 0, 0, comp::Balanced }, Case { "cheap and shrill", 12, 8, -3, comp::TooBright }, Case { "dull", -22, -10, 0, comp::Dull }, Case { "boomy", 0, 0, 13, comp::Boomy } }) {
+            float d[5], corr[4], secs;
+            measure(through(q.air, q.pres, q.low), d, secs);
+            const auto v = comp::micCorrection(d, corr);
+            CHECK(v == q.v && secs > 2.5f && secs < 3.4f, "%s: %+.1f %+.1f %+.1f %+.1f dB (low, mud, presence, air; %.1f s of voice; verdict %d)", q.name, corr[0], corr[1], corr[2], corr[3], secs, (int) v);
+        }
+    }
     std::printf("[adoucisseur]\n");
     {
-        Params p; p.soft = 0; Params q; q.soft = 0.4f; Params f; f.soft = 1.0f;
+        Params p = modern(), q = p, f = p; p.soft = 0; f.soft = 1.0f;
         Out o0 = run(x, p), o1 = run(x, q), o2 = run(x, f);
         const float h0 = bandDb(o0.l, take.segs, true, 4000, 12000), hi = bandDb(x, take.segs, true, 4000, 12000);
         const float c1 = h0 - bandDb(o1.l, take.segs, true, 4000, 12000), c2 = h0 - bandDb(o2.l, take.segs, true, 4000, 12000);
